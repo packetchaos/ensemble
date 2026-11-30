@@ -104,7 +104,7 @@ async function run(){
   if(V.ok===false) flash('flash','⚠ '+esc(V.error||'product view unavailable')+' — lifecycle groups still work.','warn'); else flashClear('flash');
   try{ await loadAppliedTags(); }catch(e){}
   render();
-  if(!(V.metrics||{}).eol_assets && !(RES.groups||[]).some(g=>g.asset_count)) flash('flash',tagScope()?'No end-of-life software on the assets tagged '+esc(tagScopeLabel())+'.':'No end-of-life software found — is navi.db fresh? Run a navi update.','warn');
+  if(!(V.metrics||{}).eol_assets && !(RES.groups||[]).some(g=>g.asset_count)) flash('flash',tagScope()?'No end-of-life software on the assets tagged '+esc(tagScopeLabel())+'.':'No end-of-life software found — is navi.db fresh? Sync navi.db (Settings).','warn');
 }
 
 function renderMetrics(){

@@ -95,7 +95,7 @@
 
   <section class="card" id="secAcr" data-nav="ACR alignment" data-nav-icon="⚖">
     <h2>ACR alignment by role <span class="sub" id="acrCount"></span></h2>
-    <p class="sub">Each AI role has a suggested Asset Criticality Rating (model serving 9, vector DB / training / MLOps 8, notebooks 7, dev tools and API clients 6). Rows below the suggestion are under-rated in Tenable One. To fix: <b>1.</b> tag only the <b>under-rated</b> assets <span class="tagval">AI ACR Raise : &lt;role&gt;</span>, <b>2.</b> once the tag is in navi.db (~30 min + a navi update), set the ACR by that tag. Assets already rated at or above the suggestion are never touched, so this can only raise ACR.</p>
+    <p class="sub">Each AI role has a suggested Asset Criticality Rating (model serving 9, vector DB / training / MLOps 8, notebooks 7, dev tools and API clients 6). Rows below the suggestion are under-rated in Tenable One. To fix: <b>1.</b> tag only the <b>under-rated</b> assets <span class="tagval">AI ACR Raise : &lt;role&gt;</span>, <b>2.</b> once the tag is in navi.db (~30 min + a navi.db sync), set the ACR by that tag. Assets already rated at or above the suggestion are never touched, so this can only raise ACR.</p>
     <div class="toolbar"><button class="btn sm" id="acrSet" disabled>⚖ Set ACR on selected roles (gated)</button><span class="chip" id="acrSel">0 selected</span></div>
     <table id="acrTbl" class="nopage"><thead><tr><th style="width:34px"></th><th>Role</th><th>Suggested ACR</th><th>Assets</th><th>Under-rated</th><th>Median ACR now</th><th>AI ACR Raise tag in navi.db</th><th></th></tr></thead><tbody></tbody></table>
   </section>

@@ -1474,7 +1474,7 @@ const AGENT_INTRO = {
    "<b>Tags navi can't reach<\/b> — navi.db assets compared with Tenable's licensed and stale assets.",
    "<b>Deliberate removal<\/b> — pick the tags, confirm, and each is queued as a removal — marked as a removal in the Tagging log.",
    "<b>The Ensemble's only remover<\/b> — every other specialist only adds tags; removal lives here and in the Contract's removal phase.",
-   "<b>Hand-off to the Contract<\/b> — the Contract removes your chosen tags first, pauses (30 minutes by default) for Tenable, runs navi update, then re-tags — without deleting the tags themselves."]},
+   "<b>Hand-off to the Contract<\/b> — the Contract removes your chosen tags first, pauses (30 minutes by default) for Tenable, syncs navi.db, then re-tags — without deleting the tags themselves."]},
  was:{does:"Arachne turns navi's WAS data into two dashboards: an overview of every web app — findings by severity, the OWASP Top 10 summed across apps, the technology inventory, scan coverage and apps ranked by risk — and a per-app report. Every bar, category and chip opens the matching apps in Web App Dossier, and cohorts can be tagged on each app's Tenable asset.",caps:[
    "<b>WAS overview<\/b> — severity totals, OWASP Top 10 profile, technology inventory, crawl depth and recency, apps ranked by risk.",
    "<b>Per-app report<\/b> — one app's severity, OWASP profile, tech stack and findings, with each plugin's raw stored output.",
@@ -2085,7 +2085,7 @@ function mountSearchNav(){
 // The Tools shelf — same horizontal-bar treatment as Explorer. "Refresh
 // navi.db" is an action (#refresh → naviRefresh), the rest navigate.
 const TOOLS_PAGES = [
-  ['↻ Refresh navi.db','#refresh'],
+  ['↻ Sync navi.db','#refresh'],
   ['🏷️ Tagging log',   '/web/tags-log.html'],
   ['🎯 ACR log',       '/web/acr-log.html'],
   ['🖥 Remote Remediation log',        '/web/c2-log.html'],
@@ -2483,18 +2483,18 @@ async function mountAgentHeader(opts){
     // Refresh / Tag compare / MCP compare / Runs & queries now live in the "🛠 Tools" nav dropdown.
   }catch(e){ /* no backend — header still shows */ }
 }
-/* Fire-and-forget navi.db refresh — kicks the sync server-side and returns at once.
+/* Fire-and-forget navi.db sync — kicks the sync server-side and returns at once.
    `el` is the nav dropdown item that triggered it (label doubles as a status readout). */
 async function naviRefresh(el){
   const set = t => { if(el && el.dataset && el.dataset.href==='#refresh'){ el.textContent = t; } };
-  set('↻ refreshing…');
+  set('↻ syncing…');
   try{ const o=await agentApi('explore').post('navi_refresh',{kinds:['assets','vulns']});
-    set((o&&o.started&&o.started.length)?('↻ refreshing '+o.started.join('+')+'…'):'↻ Refresh navi.db');
+    set((o&&o.started&&o.started.length)?('↻ syncing '+o.started.join('+')+'…'):'↻ Sync navi.db');
     alert((o&&o.started&&o.started.length)
-      ? 'navi.db refresh started in the background ('+o.started.join(', ')+'). On large environments this can take several minutes — it runs on its own; reload the page when it finishes to see new tags/ACR.'
-      : 'Could not start refresh: '+((o&&o.message)||'navi not available on this server.'));
-  }catch(e){ alert('Refresh failed to start: '+e.message); }
-  setTimeout(()=>set('↻ Refresh navi.db'), 8000);
+      ? 'navi.db sync from Tenable VM started in the background ('+o.started.join(', ')+'). On large environments this can take several minutes — it runs on its own; reload the page when it finishes to see new tags/ACR.'
+      : 'Could not start the sync: '+((o&&o.message)||'navi not available on this server.'));
+  }catch(e){ alert('Sync failed to start: '+e.message); }
+  setTimeout(()=>set('↻ Sync navi.db'), 8000);
 }
 
 /* Data-source chip: amber = crafted sample fixture, green = live navi.db. */
@@ -2976,7 +2976,7 @@ async function mountActivity(agentId){
   if(tagOp || tags.length){
     kp += chip(_actN(k.values_applied),'tag value'+(k.values_applied===1?'':'s')+' applied','', (k.categories||[]).join(', '));
     kp += chip(o.navi_db?_actN(k.assets_tagged):'—','assets carry them now', k.assets_tagged?'good':'', 'distinct assets in navi.db with any of these tag values (as of the last navi sync)');
-    if(k.awaiting_sync) kp += chip(_actN(k.awaiting_sync),'awaiting navi sync','warn','applied OK but not in navi.db yet — run a navi.db update (Settings) to see them');
+    if(k.awaiting_sync) kp += chip(_actN(k.awaiting_sync),'awaiting navi sync','warn','applied OK but not in navi.db yet — sync navi.db (Settings) to see them');
     if(k.running) kp += chip(_actN(k.running),'tag jobs queued','warn');
     if(k.failed) kp += chip(_actN(k.failed),'failed','bad','every attempt for these values failed — see the Tagging log');
     if(k.no_assets) kp += chip(_actN(k.no_assets),'matched no assets','dim','applied before the last navi.db sync but on 0 assets — the selector matched nothing');
@@ -3000,7 +3000,7 @@ async function mountActivity(agentId){
     if(other.length) h+='<h4 style="margin:14px 0 6px">Already in navi.db, not applied from this install</h4><table id="actvOther"><thead><tr><th>Category</th><th>Value</th><th>Assets now</th></tr></thead><tbody></tbody></table>';
     if(!tags.length && !other.length) h+='<p class="sub" style="margin:0">No tags yet in '+esc((k.categories||[]).join(', ')||'this specialist\'s categories')+' — none applied from this install, and none already in navi.db'+(o.navi_db?'':' (navi.db tags table unavailable)')+'.</p>';
     if(!o.navi_db) h+='<p class="sub">navi.db tags table unavailable — asset counts not shown.</p>';
-    else if(o.navi_db_synced) h+='<p class="sub" style="margin-top:8px">Asset counts are from navi.db as of its last update · '+_actAgo(o.navi_db_synced)+'.</p>';
+    else if(o.navi_db_synced) h+='<p class="sub" style="margin-top:8px">Asset counts are from navi.db as of its last sync · '+_actAgo(o.navi_db_synced)+'.</p>';
     body.innerHTML=h;
     if(tags.length) hPaginate('actvTags', tags, t=>'<tr><td>'+esc(t.category)+'</td><td>'+esc(t.value)+'</td><td>'+_actN(t.assets)+'</td><td>'+_actN(t.applied)+(t.errors?' <span class="sub">('+t.errors+' failed)</span>':'')+'</td><td>'+_actAgo(t.last)+'</td><td>'+st(t)+'</td></tr>', {per:20, sizes:HPG_SIZES});
     if(other.length) hPaginate('actvOther', other, t=>'<tr><td>'+esc(t.category)+'</td><td>'+esc(t.value)+'</td><td>'+_actN(t.assets)+'</td></tr>', {per:20, sizes:HPG_SIZES});

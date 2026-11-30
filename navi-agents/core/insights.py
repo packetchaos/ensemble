@@ -190,11 +190,14 @@ def compute(db_path=None):
                   for r in rows("SELECT app_name, total_vulns FROM vuln_route WHERE total_vulns IS NOT NULL "
                                 "ORDER BY total_vulns DESC LIMIT 8")]
     funnel, champion = {}, None
-    present = "SELECT plugin_id FROM hx_plugin" if hx else "SELECT DISTINCT plugin_id FROM vulns"
+    # CVE line-items are not de-duplicated: every CVE on every finding counts, so each present
+    # plugin carries its finding count (n) and the CVE total is SUM(n x CVEs-per-plugin)
+    present = ("SELECT plugin_id, findings n FROM hx_plugin" if hx
+               else "SELECT plugin_id, COUNT(*) n FROM vulns GROUP BY plugin_id")
     if has_plugins:
         fr = rows("WITH present AS (" + present + ") SELECT (SELECT COUNT(*) FROM vulns) findings,"
                   "(SELECT COUNT(*) FROM present) plugins,(SELECT COUNT(DISTINCT app_name) FROM vuln_route) routes,"
-                  "(SELECT SUM((length(p.cves)-length(replace(p.cves,'CVE-','')))/4) FROM plugins p "
+                  "(SELECT SUM(present.n * ((length(p.cves)-length(replace(p.cves,'CVE-','')))/4)) FROM plugins p "
                   "JOIN present ON present.plugin_id=p.plugin_id WHERE p.cves IS NOT NULL AND p.cves NOT IN ('','[]','None')) cves")
         if fr:
             x = fr[0]

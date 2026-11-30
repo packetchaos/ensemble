@@ -106,7 +106,7 @@ async function run(){
   document.querySelectorAll('#stF button').forEach(x=>x.classList.toggle('on',x.dataset.b===''));
   ['issTbl'].forEach(hPageReset);
   flashClear('flash'); render();
-  if(!M.cert_rows) flash('flash',tagScope()?'No certificates in navi.db on the assets tagged '+esc(tagScopeLabel())+'.':'No rows in the navi.db certs table. Populate it with a navi update (certs), then run again.','warn');
+  if(!M.cert_rows) flash('flash',tagScope()?'No certificates in navi.db on the assets tagged '+esc(tagScopeLabel())+'.':'No rows in the navi.db certs table. Populate it with a navi.db sync (certs table — Settings), then run again.','warn');
   // evidence deep link (Ensemble Report): ?view=expired → the certificate list filtered to it
   hViewOnce('view', v=>{ if(!FILTERS[v]) return; FILTER=v; renderMetrics(); renderCerts();
     setTimeout(()=>document.getElementById('secCerts').scrollIntoView({behavior:'smooth',block:'start'}),60); });
@@ -221,7 +221,7 @@ function renderCrown(){
   const row=a=>`<tr><td><a class="plink" href="/agents/argos/page.html?target=${encodeURIComponent(a.asset_uuid)}">${esc(a.host)}</a></td><td class="mono">${esc(a.ip||'')}</td>`+
     `<td><b style="color:var(--crit)">${esc(String(a.acr))}</b></td><td>${a.expired?`<b style="color:var(--st-exp)">${N(a.expired)}</b>`:'0'}</td><td>${N(a.failing)}</td>`+
     `<td>${a.soonest==null?'—':N(a.soonest)+' d'}</td><td>${(a.cns||[]).map(c=>`<span class="tagval">${esc(c)}</span>`).join(' ')}</td></tr>`;
-  const empty='<tr><td colspan="7" class="sub">'+((M.metrics||{}).has_acr?'No crown-jewel ('+esc(crownTxt())+') assets'+esc(tagScopeNote())+' have an expired or failing certificate.':'navi.db has no ACR column on assets — run a navi update with ACR.')+'</td></tr>';
+  const empty='<tr><td colspan="7" class="sub">'+((M.metrics||{}).has_acr?'No crown-jewel ('+esc(crownTxt())+') assets'+esc(tagScopeNote())+' have an expired or failing certificate.':'navi.db has no ACR column on assets — sync navi.db assets (Settings) to bring ACR down.')+'</td></tr>';
   TCR=hDrill({api:API, table:'crownTbl', run:RUN, section:'crown', cols:7, row, empty});
 }
 
@@ -250,7 +250,7 @@ async function gated(btn, label, call, okMsg, ask){   /* ask: plain-text questio
   let o; try{ o=await call(); }catch(e){ o={ok:false,error:e.message}; }
   if(btn){ btn.disabled=false; btn.textContent=btn.dataset.label; }
   if(!o.ok){ flash('flash','✗ '+esc(o.error||o.message||'failed'),'crit'); scroll(); return o; }
-  flash('flash','✓ '+okMsg(o)+' — sent to the <a href="/web/tags-log.html">Tagging log</a>.'+(o.writes_enabled===false?' Writes are gated, so nothing reaches Tenable until NAVI_ALLOW_WRITES=1.':' Tags take ~30 min to land in Tenable and show here after a navi update.'),'ok'); scroll();
+  flash('flash','✓ '+okMsg(o)+' — sent to the <a href="/web/tags-log.html">Tagging log</a>.'+(o.writes_enabled===false?' Writes are gated, so nothing reaches Tenable until NAVI_ALLOW_WRITES=1.':' Tags take ~30 min to land in Tenable and show here after a navi.db sync.'),'ok'); scroll();
   return o;
 }
 document.getElementById('tagDates').onclick=async()=>{

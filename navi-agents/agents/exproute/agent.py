@@ -1202,6 +1202,9 @@ def ownership_map(db_path=None, base=None, scope=None) -> dict:
     # ===== Reduction funnel + champion plugin — the workload-reduction story:
     # CVE line-items -> findings -> plugins -> apps/routes. People chase CVEs (the most
     # duplicated work); owning apps collapses that. Champion = one fix clearing the most CVEs.
+    # CVE line-items are NOT de-duplicated: every CVE on every finding counts (a plugin with
+    # 5 CVEs found on 10 assets is 50 line-items), so the per-plugin finding count is carried
+    # alongside each present plugin as [plugin_id, findings].
     funnel, champion = {}, None
     if q("SELECT name FROM sqlite_master WHERE type='table' AND name='plugins'"):
         # the plugins present in vulns, read ONCE from the narrow hx_v_plugin index (it was a
@@ -1214,8 +1217,9 @@ def ownership_map(db_path=None, base=None, scope=None) -> dict:
             # a tag view: the funnel over the tag's findings, paths and routes only
             _ff, _fa = _sf(scope, "asset_uuid")
             try:
-                _present = _json.dumps([r["plugin_id"] for r in db.query(
-                    "SELECT DISTINCT plugin_id FROM vulns WHERE 1=1" + _ff, _fa, path=db_path, budget="job")])
+                _present = _json.dumps([[r["plugin_id"], r["n"]] for r in db.query(
+                    "SELECT plugin_id, COUNT(*) n FROM vulns WHERE 1=1" + _ff + " GROUP BY plugin_id",
+                    _fa, path=db_path, budget="job")])
                 _findings = "(SELECT %d)" % int(db.scalar("SELECT COUNT(*) FROM vulns WHERE 1=1" + _ff, _fa,
                                                           path=db_path, budget="job") or 0)
             except db.QueryTimeout:
@@ -1231,22 +1235,24 @@ def ownership_map(db_path=None, base=None, scope=None) -> dict:
             try:
                 _nulls = int(db.scalar("SELECT COUNT(*) FROM vulns" + _ib + " WHERE plugin_id IS NULL",
                                        path=db_path) or 0)
-                _present = _json.dumps([r["plugin_id"] for r in
-                                        db.query("SELECT plugin_id FROM hx_plugin", path=db_path)]
-                                       + ([None] if _nulls else []))
+                _present = _json.dumps([[r["plugin_id"], r["findings"]] for r in
+                                        db.query("SELECT plugin_id, findings FROM hx_plugin", path=db_path)]
+                                       + ([[None, _nulls]] if _nulls else []))
                 _findings = "(SELECT COALESCE(SUM(findings),0) + %d FROM hx_plugin)" % _nulls
             except db.QueryTimeout:
                 raise
             except Exception:
                 _present = None
         if _present is None:
-            _present = _json.dumps([r["plugin_id"] for r in q("SELECT DISTINCT plugin_id FROM vulns" + _ib)])
+            _present = _json.dumps([[r["plugin_id"], r["n"]] for r in
+                                    q("SELECT plugin_id, COUNT(*) n FROM vulns" + _ib + " GROUP BY plugin_id")])
             _findings = "(SELECT COUNT(*) FROM vulns)"
-        _pw = "WITH present AS (SELECT value AS plugin_id FROM json_each(?)) "
+        _pw = ("WITH present AS (SELECT json_extract(value,'$[0]') AS plugin_id, "
+               "json_extract(value,'$[1]') AS n FROM json_each(?)) ")
         fr = q(_pw +
                "SELECT " + _findings + " findings,(SELECT COUNT(*) FROM present) plugins,"
                + _paths_sql + " paths," + _routes_sql + " routes,"
-               "(SELECT SUM((length(p.cves)-length(replace(p.cves,'CVE-','')))/4) FROM plugins p "
+               "(SELECT SUM(present.n * ((length(p.cves)-length(replace(p.cves,'CVE-','')))/4)) FROM plugins p "
                "JOIN present ON present.plugin_id=p.plugin_id WHERE p.cves IS NOT NULL AND p.cves NOT IN ('','[]','None')) cves",
                (_present,) + tuple(_fa))
         if fr:

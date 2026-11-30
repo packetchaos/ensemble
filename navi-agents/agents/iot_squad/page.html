@@ -562,9 +562,9 @@ function renderQueue(){
       if(anyOkTag){ IOT_SUBMITTED.add(r.value); delete iotAppr[r.value]; saveIot(); d.style.color='var(--ok)'; d.textContent='✓ '+label+' applied ('+nCmd+' navi command'+(nCmd>1?'s':'')+')'; }
       else if(!allFinished){ IOT_SUBMITTED.add(r.value); delete iotAppr[r.value]; saveIot(); d.style.color='var(--cx-9ad9ff)'; d.textContent='↻ '+label+' queued — navi is still running it (see Tagging log)'; }
       else if(anyErr){ d.style.color='var(--cx-ffb4c6)'; const em=jobs.filter(j=>j.status==='error').map(j=>j.message).filter(Boolean).join('; '); d.textContent='✗ '+label+': '+(em||'failed'); }
-      else { d.style.color='var(--cx-e7c66b)'; d.textContent='⚠ '+label+' — navi ran but matched no assets in navi.db yet (updates after a navi update)'; }
+      else { d.style.color='var(--cx-e7c66b)'; d.textContent='⚠ '+label+' — navi ran but matched no assets in navi.db yet (updates after a navi.db sync)'; }
       rowsEl.appendChild(d); });
-    const g=document.createElement('div');g.className='sub';g.style.cssText='margin-top:6px;color:var(--ink-3)';g.innerHTML='navi.db reflects new tags only after a <span class="mono">navi update</span> (~30 min for Tenable). See the <a href="/web/tags-log.html">Tagging log</a>.';rowsEl.appendChild(g);
+    const g=document.createElement('div');g.className='sub';g.style.cssText='margin-top:6px;color:var(--ink-3)';g.innerHTML='navi.db reflects new tags only after a navi.db sync (~30 min for Tenable). See the <a href="/web/tags-log.html">Tagging log</a>.';rowsEl.appendChild(g);
     if(typeof loadAppliedTags==='function')loadAppliedTags().then(()=>{renderTags();renderMetrics();});};
 }
 

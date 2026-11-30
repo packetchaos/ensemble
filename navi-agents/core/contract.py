@@ -610,7 +610,7 @@ def _ad_software(cfg):
     sw_api = import_module("agents.software.api")
     from core import software as _sw
     if not _has_table("software"):
-        raise NeedsInput("no software table in navi.db — run navi update assets first")
+        raise NeedsInput("no software table in navi.db — sync navi.db first (navi config software)")
     # the engine itself: the page's `run` action now ships only the contract payload
     res = _sw.analyze()
     out = []

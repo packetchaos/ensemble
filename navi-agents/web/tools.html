@@ -21,7 +21,7 @@
 
   <section class="card">
     <div class="toolbar"><div><h2 style="margin:0">🛠 Tools and Logs</h2>
-      <p class="sub" style="margin:2px 0 0">Jump to any tool from the bar above — it follows you onto every tool page so you can move between the tagging log, comparisons, run history, and settings without coming back here. <b>Refresh navi.db</b> re-syncs from the bar in place.</p></div></div>
+      <p class="sub" style="margin:2px 0 0">Jump to any tool from the bar above — it follows you onto every tool page so you can move between the tagging log, comparisons, run history, and settings without coming back here. <b>Sync navi.db</b> pulls the latest data from Tenable VM, from the bar, in place.</p></div></div>
     <div class="sgrid" id="sgrid"></div>
   </section>
 
@@ -32,7 +32,7 @@
 <script src="/static/console.js"></script>
 <script>
 const CARDS=[
-  {t:'↻ Refresh navi.db', n:'Re-sync', d:'Pull the latest assets, tags, and findings from Tenable into navi.db so every specialist reads current data.', href:'#refresh'},
+  {t:'↻ Sync navi.db', n:'Sync', d:'Sync the latest assets, tags, and findings from Tenable VM into navi.db so every specialist reads current data.', href:'#refresh'},
   {t:'🏷️ Tagging log', n:'Audit trail', d:'Every tag the specialists have queued or applied — status, args, and the navi command behind each one.', href:'/web/tags-log.html'},
   {t:'🎯 ACR log', n:'ACR registry', d:'Every asset whose ACR the specialists changed — when, by which specialist, before → after, the business case — and the assets navi skipped because they carry NO : UPDATE.', href:'/web/acr-log.html'},
   {t:'🖥 Remote Remediation log', n:'Command log', d:'Every command any specialist ran on any host over navi action push — when, where, who asked, the (masked) command, status, exit code — never the reply. Append-only and hash-chained.', href:'/web/c2-log.html'},

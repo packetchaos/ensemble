@@ -97,7 +97,7 @@
       <button class="intent" data-g="ai" role="tab"><span class="i">🤖</span><span class="t">AI model</span><span class="d">Which model the Ensemble reasons with — provider, model, endpoint and key.</span><span class="st" id="stAi"></span></button>
       <button class="intent" data-g="safety" role="tab"><span class="i">🔐</span><span class="t">Safety &amp; access</span><span class="d">What the console may do: tag writes, email, remote fixes, scans — and test runs.</span><span class="st" id="stSafety"></span></button>
       <button class="intent" data-g="policy" role="tab"><span class="i">👑</span><span class="t">Crown jewels &amp; SLA</span><span class="d">What counts as a crown jewel on every page, and your remediation windows.</span><span class="st" id="stPolicy"></span></button>
-      <button class="intent" data-g="data" role="tab"><span class="i">🗄</span><span class="t">navi.db data</span><span class="d">Keep navi.db fresh: update tables, rebuild, optimize — and watch navi run.</span><span class="st" id="stData"></span></button>
+      <button class="intent" data-g="data" role="tab"><span class="i">🗄</span><span class="t">navi.db data</span><span class="d">Keep navi.db fresh: sync tables, rebuild tables, optimize — and watch navi run.</span><span class="st" id="stData"></span></button>
       <button class="intent" data-g="external" role="tab"><span class="i">⬇</span><span class="t">Outside data sources</span><span class="d">Public read-only feeds (CISA KEV, NVD, endoflife.date…) — ask first or auto-approve.</span><span class="st" id="stExt"></span></button>
       <button class="intent" data-g="about" role="tab"><span class="i">ℹ</span><span class="t">Usage &amp; SBOM</span><span class="d">AI tokens used since start, and the software bill of materials.</span><span class="st" id="stAbout"></span></button>
     </div>
@@ -173,18 +173,18 @@
   <!-- NAVI.DB CHECKS -->
   <section class="card" id="secTables" data-g="data">
     <div class="toolbar"><div><h2 style="margin:0">🗄 navi.db tables</h2>
-      <p class="sub" style="margin:2px 0 0">Is each table populated? <span class="dot ok" style="display:inline-block"></span> has rows · <span class="dot empty" style="display:inline-block"></span> exists but empty · <span class="dot missing" style="display:inline-block"></span> missing. Routes &amp; Paths aren't part of a normal full sync — update them here. <span class="mono" id="dbmeta"></span></p></div>
+      <p class="sub" style="margin:2px 0 0">Is each table populated? <span class="dot ok" style="display:inline-block"></span> has rows · <span class="dot empty" style="display:inline-block"></span> exists but empty · <span class="dot missing" style="display:inline-block"></span> missing. Routes &amp; Paths aren't part of a normal full sync — sync them here. <b>↻ Sync</b> pulls new and changed data from Tenable VM into a table (nothing is dropped); <b>🧹 Rebuild</b> (next card) drops tables and re-creates them from scratch. <span class="mono" id="dbmeta"></span></p></div>
       <span style="margin-left:auto;display:flex;gap:6px">
         <button class="btn ghost sm" id="dbRefresh">↻ Re-check</button>
-        <button class="btn run sm" id="updEverything" data-kind="everything" title="navi config update everything — refresh every table in one run (~30+ min)">☕ Update everything</button>
+        <button class="btn run sm" id="updEverything" data-kind="everything" title="navi config update everything — sync every table from Tenable VM in one run (~30+ min)">☕ Sync everything</button>
         <button class="btn ghost sm" id="optimize" data-kind="optimize" title="navi config optimize — build SQL indexes for faster tagging">⚙ Optimize indexes</button></span></div>
     <div class="dbgrid" id="dbGrid"></div>
   </section>
 
   <!-- REBUILD NAVI.DB + ASSET DELTA -->
   <section class="card" id="secRebuild" data-g="data">
-    <div class="toolbar"><div><h2 style="margin:0">🧹 Rebuild navi.db</h2>
-      <p class="sub" style="margin:2px 0 0">navi's asset sync only <b>adds and updates</b> — an asset that ages out of the pull window or falls off licensing is never deleted from navi.db. Specialists can keep tagging those stale assets, and because the next sync never brings them back, navi can't see (or remove) their tags. A rebuild <b>drops</b> the chosen tables, re-creates them and pulls <b>N days</b> fresh — <span class="mono" id="rbCmd">navi config update full -rebuild --days 90</span>. Local navi.db only; nothing in Tenable changes.</p></div></div>
+    <div class="toolbar"><div><h2 style="margin:0">🧹 Rebuild navi.db tables</h2>
+      <p class="sub" style="margin:2px 0 0"><b>Rebuild is not a sync.</b> navi's asset sync only <b>adds and updates</b> — an asset that ages out of the pull window or falls off licensing is never deleted from navi.db. Specialists can keep tagging those stale assets, and because the next sync never brings them back, navi can't see (or remove) their tags. A rebuild <b>drops</b> the chosen tables, re-creates them and pulls <b>N days</b> fresh — <span class="mono" id="rbCmd">navi config update full -rebuild --days 90</span>. Local navi.db only; nothing in Tenable changes.</p></div></div>
     <div class="dkpis" id="rbDelta"><span class="sub">navi.db vs Tenable — loading…</span></div>
     <div class="toolbar" style="margin-top:12px;gap:10px;flex-wrap:wrap;align-items:flex-end">
       <label class="sub" style="display:flex;flex-direction:column;gap:3px">Tables
@@ -194,7 +194,7 @@
         <input id="rbDays" class="fld" type="number" min="1" max="3650" step="1" value="90" inputmode="numeric" style="width:96px;padding:6px 9px;border-radius:7px;border:1px solid var(--line);background:var(--bg-2);color:var(--ink)"></label>
       <label class="sub" style="display:flex;gap:6px;align-items:center" title="certs, software, routes and paths are built from assets/vulns — navi says they're stale after a rebuild"><input type="checkbox" id="rbDerived" checked> then rebuild certs · software · routes · paths</label>
       <label class="sub" style="display:flex;gap:6px;align-items:center" title="A rebuild drops vulns and every index on it — re-create the Ensemble's indexes + ANALYZE + 'unordered' last, after the derived tables"><input type="checkbox" id="rbHx" checked> then ⚡ Optimize for the Ensemble</label>
-      <button class="btn run sm" id="rbGo" data-kind="rebuild">🧹 Rebuild navi.db</button>
+      <button class="btn run sm" id="rbGo" data-kind="rebuild">🧹 Rebuild tables</button>
       <button class="btn ghost sm" id="rbCheck" title="navi explore info licensed — Tenable's live licensed count">⚖ Check licensed</button>
     </div>
     <div id="rbFlash" class="flash" style="margin-top:10px"></div>
@@ -243,9 +243,9 @@
   <!-- LIVE CLI -->
   <section class="card" id="secCli" data-g="data policy">
     <div class="toolbar"><div><h2 style="margin:0">🖥 navi CLI <span id="cliStatus" class="chip" style="margin-left:6px;display:none"></span></h2>
-      <p class="sub" style="margin:2px 0 0">Long <span class="mono">navi config update &lt;table&gt;</span> runs stream here. They run <b>in the background on the server</b> — a vulns sync can take hours, so you can close this tab or reload and the job keeps going. Come back and reattach from <b>Recent runs</b> below.</p></div>
+      <p class="sub" style="margin:2px 0 0">Long syncs and rebuilds (<span class="mono">navi config update &lt;table&gt;</span>) stream here. They run <b>in the background on the server</b> — a vulns sync can take hours, so you can close this tab or reload and the job keeps going. Come back and reattach from <b>Recent runs</b> below.</p></div>
       <button class="btn ghost sm" id="cliClear" style="margin-left:auto">Clear</button></div>
-    <div class="cli" id="cli" tabindex="-1"><span class="sub">Pick a table above and click <b>↻ Update</b>, or <b>⚙ Optimize indexes</b>, to run navi here.</span></div>
+    <div class="cli" id="cli" tabindex="-1"><span class="sub">Pick a table above and click <b>↻ Sync</b>, or <b>⚙ Optimize indexes</b>, to run navi here.</span></div>
     <div id="naviJobs" style="margin-top:12px"></div>
   </section>
 
@@ -275,7 +275,7 @@
       <pre class="cli" id="sbomJson" tabindex="0" style="max-height:min(60vh,560px);white-space:pre;overflow:auto">Loading…</pre>
     </details>
   </section>
-  <footer>Settings · repo-only control panel · env vars are process-live, persisted by the config store · navi updates stream from <span class="mono">navi config update</span></footer>
+  <footer>Settings · repo-only control panel · env vars are process-live, persisted by the config store · navi syncs and rebuilds stream from <span class="mono">navi config update</span></footer>
 </div>
 
 <script src="/static/brand.js"></script>
@@ -572,7 +572,7 @@ async function loadDb(){
       +'<span class="mono sub" style="margin-left:auto;font-size:10.5px">'+esc(t.table)+'</span></div>'
       +'<div class="n">'+(t.populated?t.rows.toLocaleString():'—')+'</div><div class="lbl">'+state+'</div>'
       +'<p class="help">'+esc(t.help||'')+'</p>'
-      +'<button class="btn ghost sm updbtn" data-kind="'+esc(t.update)+'">↻ Update</button></div>';
+      +'<button class="btn ghost sm updbtn" data-kind="'+esc(t.update)+'" title="Sync this table from Tenable VM — adds and updates rows, drops nothing">↻ Sync</button></div>';
   }).join('');
   g.querySelectorAll('.updbtn').forEach(b=>b.onclick=()=>startNavi({kind:b.dataset.kind}, b));
   markRunning();
@@ -645,9 +645,9 @@ async function loadJobs(){
   if(running && CLI_JOB==null) attachJob(running.id);   // reattach a live job on fresh load
 }
 document.getElementById('updEverything').onclick=(e)=>{
-  if(!confirm('Update EVERY navi.db table (navi config update everything)? This takes at least 30 minutes — it runs in the background, so you can leave the page.')) return;
+  if(!confirm('Sync EVERY navi.db table from Tenable VM (navi config update everything)? This takes at least 30 minutes — it runs in the background, so you can leave the page.')) return;
   startNavi({kind:'everything'}, e.currentTarget,
-    '<span style="color:var(--ok)">☕ Updating <b>everything</b> — every table in one run.</span> This takes <b>at least 30 minutes</b> (the vulns export alone is often 10–15+ min while Tenable prepares it). Grab a cup of coffee. It runs in the background — leave the page and come back; reattach from <b>Recent runs</b>, and it shows the total time when it finishes.');
+    '<span style="color:var(--ok)">☕ Syncing <b>everything</b> from Tenable VM — every table in one run.</span> This takes <b>at least 30 minutes</b> (the vulns export alone is often 10–15+ min while Tenable prepares it). Grab a cup of coffee. It runs in the background — leave the page and come back; reattach from <b>Recent runs</b>, and it shows the total time when it finishes.');
 };
 document.getElementById('optimize').onclick=(e)=>startNavi({optimize:true}, e.currentTarget);
 
@@ -685,11 +685,11 @@ document.getElementById('rbGo').onclick=async (e)=>{
   if(RUNNING.rebuild!=null){ attachJob(RUNNING.rebuild); focusCli(); return; }
   if(!isFinite(a.days)||a.days<1||a.days>3650){ flash('rbFlash','Days must be a whole number from 1 to 3650.','warn'); return; }
   const what={both:'assets AND vulns tables',assets:'assets table',vulns:'vulns table'}[a.tables];
-  if(!confirm('Rebuild navi.db?\n\nThis DROPS the '+what+' in your local navi.db and pulls the last '+a.days+' days fresh:\n  '+a.cmd+(derived?'\nthen certs, software, routes and paths are rebuilt.':'')+(hxo?'\nthen ⚡ Optimize for the Ensemble re-creates its indexes.':'')+
+  if(!confirm('Rebuild navi.db tables?\n\nThis DROPS the '+what+' in your local navi.db and pulls the last '+a.days+' days fresh:\n  '+a.cmd+(derived?'\nthen certs, software, routes and paths are rebuilt.':'')+(hxo?'\nthen ⚡ Optimize for the Ensemble re-creates its indexes.':'')+
      '\n\nEvery specialist reads these tables — until the pull finishes they will look empty. Nothing in Tenable changes. A large tenant can take an hour or more.')) return;
   btn.disabled=true; btn.innerHTML='<span class="spin"></span>Starting…'; focusCli();
   let o; try{ o=await API.post('navi_rebuild',{tables:a.tables, days:a.days, derived, hx_optimize:hxo, confirm:true}); }catch(err){ o={ok:false,error:err.message}; }
-  btn.disabled=false; btn.innerHTML=btn.dataset.label||'🧹 Rebuild navi.db';
+  btn.disabled=false; btn.innerHTML=btn.dataset.label||'🧹 Rebuild tables';
   if(!o||!o.ok){ flash('rbFlash','✗ '+esc((o&&o.error)||'could not start the rebuild'),'crit'); return; }
   flash('rbFlash','✓ Rebuild started (job #'+esc(o.job.id)+')'+(o.then?' — then '+esc(o.then.join(' → ')):'')+'. It streams in the navi CLI window below and keeps running if you leave.','ok');
   RUNNING.rebuild=o.job.id; markRunning(); attachJob(o.job.id); loadJobs();

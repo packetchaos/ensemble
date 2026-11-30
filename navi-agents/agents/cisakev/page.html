@@ -125,7 +125,7 @@ async function load(){
   ['dueTbl','cveTbl','crownTbl','vendTbl','dTbl'].forEach(hPageReset);
   if(K.ok===false) flash('flash','⚠ '+esc(K.error||'catalog unavailable')+' — showing the xref view only.','warn'); else flashClear('flash');
   render();
-  if(!(R.summary||{}).kev_assets && !(K.metrics||{}).kev_assets) flash('flash', tagScope() ? 'No CISA KEV findings on the assets tagged '+esc(tagScopeLabel())+'.' : 'No CISA KEV findings found — is navi.db fresh? Run a navi update.','warn');
+  if(!(R.summary||{}).kev_assets && !(K.metrics||{}).kev_assets) flash('flash', tagScope() ? 'No CISA KEV findings on the assets tagged '+esc(tagScopeLabel())+'.' : 'No CISA KEV findings found — is navi.db fresh? Sync navi.db (Settings).','warn');
 }
 
 // a tag view: which population every number covers (R.scope is the server's own count of the tag)

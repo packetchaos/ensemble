@@ -614,7 +614,7 @@ def lookup(p):
     if not row:
         return {"ok": True, "found": False, "target": target,
                 "message": f"No asset in navi.db matches '{target}'. Try the exact UUID or IP, "
-                           f"or refresh navi.db.", "resolved_by": how}, 200
+                           f"or sync navi.db.", "resolved_by": how}, 200
 
     uuid = row.get("uuid")
     try:

@@ -56,7 +56,7 @@ async function loadProfile(){
   ALL_DDL = idx.map(i=>i.ddl).join('\n');
   document.getElementById('idxList').innerHTML = idx.length
     ? idx.map(i=>`<div class="ddl">${esc(i.ddl)}<div class="sub" style="font-size:11px;margin-top:3px">helps ${i.query_hits} run(s) · ${i.total_ms} ms of query time</div></div>`).join('')
-      + `<p class="sub" style="margin-top:8px">Build them on the box that owns navi.db (read-only here). Rebuilding navi may drop custom indexes; re-run this after a big sync.</p>`
+      + `<p class="sub" style="margin-top:8px">Build them on the box that owns navi.db (read-only here). Rebuilding navi.db tables drops custom indexes; re-run this after a rebuild or a big sync.</p>`
     : '<p class="sub">No index opportunities yet — either nothing has full-scanned, or the slow filters are non-indexable (see below).</p>';
   document.getElementById('qmeta').textContent = '('+qs.length+')';
   hPaginate('qtbl', qs, q=>{

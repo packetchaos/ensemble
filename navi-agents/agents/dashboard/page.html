@@ -475,7 +475,7 @@ var DASH_TYPES=['auto','bar','column','stacked','grouped','pie','donut','line','
 
 function vizHTML(r){
   const rows=r.rows||[], cols=r.columns||[];
-  if(!rows.length) return '<p class="sub">No rows returned for that query. If you just applied tags/ACR or expected results, your local navi.db may be stale — refresh with <span class="mono">navi update assets</span> / <span class="mono">navi update vulns</span> (tags land in navi.db only after a sync).</p>';
+  if(!rows.length) return '<p class="sub">No rows returned for that query. If you just applied tags/ACR or expected results, your local navi.db may be stale — sync it with <span class="mono">navi update assets</span> / <span class="mono">navi update vulns</span> (tags land in navi.db only after a sync).</p>';
   let {viz}=dPickViz(r,cols,rows);
   const ov=(document.getElementById('dChartType')||{}).value||'auto'; if(ov&&ov!=='auto') viz=ov;
   var html=dashSVG(viz,cols,rows,{label_col:r.label_col,value_col:r.value_col,viz:viz});

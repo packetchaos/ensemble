@@ -68,8 +68,8 @@
 
   <section class="card" id="coverCard" style="display:none" data-nav="Ownership coverage" data-nav-icon="🍩">
     <div class="toolbar" style="margin:0"><div><h2 style="margin:0">Ownership coverage</h2>
-      <p class="sub" style="margin:2px 0 0">How much of the attack surface has an owner assigned — from <span class="tagval">Owner</span> tags in navi.db. An asset is <b>closed</b> only when <b>every</b> route it sits on has an owner. Assign owners below, then <b>↻ Refresh navi.db</b> to watch coverage rise.</p></div>
-      <button class="btn ghost sm" id="coverRefresh" style="margin-left:auto" title="Kick a background navi update assets so newly-applied Owner tags land in navi.db">↻ Refresh navi.db</button></div>
+      <p class="sub" style="margin:2px 0 0">How much of the attack surface has an owner assigned — from <span class="tagval">Owner</span> tags in navi.db. An asset is <b>closed</b> only when <b>every</b> route it sits on has an owner. Assign owners below, then <b>↻ Sync navi.db</b> to watch coverage rise.</p></div>
+      <button class="btn ghost sm" id="coverRefresh" style="margin-left:auto" title="Sync assets from Tenable VM in the background (navi config update assets) so newly-applied Owner tags land in navi.db">↻ Sync navi.db</button></div>
     <div id="cover" style="margin-top:6px"></div>
   </section>
 
@@ -80,7 +80,7 @@
       <span style="display:flex;gap:6px;margin-left:auto;align-items:center">
         <button class="btn ghost sm snkfilt active" data-g="both">Both</button><button class="btn ghost sm snkfilt" data-g="route">Routes</button><button class="btn ghost sm snkfilt" data-g="path">Paths</button>
         <span class="sub">Top</span><select id="snkTop" class="fld" style="padding:5px 8px;border-radius:7px;font-size:12px"><option>10</option><option selected>15</option><option>20</option><option>25</option><option>30</option><option>40</option><option>50</option></select>
-        <button class="btn ghost sm" id="snkBuild" title="Rebuild the Sankey and the Ownership Map from navi.db (after tagging + a navi.db refresh)">↻ Rebuild</button></span></div>
+        <button class="btn ghost sm" id="snkBuild" title="Re-draw the Sankey and the Ownership Map from navi.db (after tagging + a navi.db sync). Does not touch navi.db tables.">↻ Rebuild map</button></span></div>
     <div id="snkFlash" class="flash"></div>
     <div id="snkGraph" style="width:100%;overflow-x:auto;margin-top:6px"></div>
     <div id="snkUnmatched" style="margin-top:10px"></div>
@@ -365,7 +365,7 @@ function coverRender(v){
       +(pf?wbar(pf,dp,'Path findings → distinct paths','var(--ok)'):'')
       +(rf?wbar(rf,rc,tagScope()?'Open route findings on this tag → routes':'Open route findings → routes','#6ea8ff'):'')+'</div>'
       +'<p class="sub" style="text-align:center;margin:8px 0 0">Assigning ownership by <b>distinct route/path</b> instead of per-finding collapses the triage queue — one owner decision covers many findings.</p></div>'):'')
-    +(v.owned===0?'<p class="sub" style="text-align:center;margin-top:8px">No <span class="tagval">Owner</span> tags in navi.db yet — assign owners below, then <b>↻ Refresh navi.db</b>.</p>'
+    +(v.owned===0?'<p class="sub" style="text-align:center;margin-top:8px">No <span class="tagval">Owner</span> tags in navi.db yet — assign owners below, then <b>↻ Sync navi.db</b>.</p>'
       :`<p class="sub" style="text-align:center;margin-top:8px">${v.owned} asset(s) own-tagged. An asset is <b>closed</b> when every open finding on it is owned through its plugin's route or a path it was found at (the <span class="tagval">Owner : &lt;route or path&gt;: &lt;user&gt;</span> scheme).</p>`)
     +(v.note?('<p class="sub" style="text-align:center;color:var(--warn,#e7c66b)">'+esc(v.note)+'</p>'):'');
 }
@@ -477,8 +477,8 @@ document.getElementById('ownersRefresh').onclick=()=>load({refresh_owners:true})
 document.getElementById('ownerQ').addEventListener('input',()=>{_up=0;_gp=0;renderOwners();});
 document.getElementById('coverRefresh').onclick=async()=>{ const b=document.getElementById('coverRefresh'); b.disabled=true; b.textContent='↻ refreshing…';
   try{ await API.post('refresh'); }catch(e){}
-  b.disabled=false; b.textContent='↻ Refresh navi.db';
-  flash('flash','navi update assets is running — when it finishes, <b>▶ Run</b> rebuilds the snapshot (navi.db will have changed). <a href="/web/agent-runs.html">Runs log</a>','ok'); };
+  b.disabled=false; b.textContent='↻ Sync navi.db';
+  flash('flash','navi.db assets sync is running — when it finishes, <b>▶ Run</b> rebuilds the snapshot (navi.db will have changed). <a href="/web/agent-runs.html">Runs log</a>','ok'); };
 document.getElementById('interpret').onclick=interpret;
 document.getElementById('applyAll').onclick=applyAll;
 /* ===== Ownership Sankey — routes/paths → owners (from the exproute `map` action) ===== */
@@ -528,7 +528,7 @@ async function reretag(i, app){
   ids.forEach(id=>{ const j=jm[id]; if(!j)return; if(j.status==='done'&&j.ok!==false&&!(j.result&&j.result.warning))done++; else if(j.status==='error')failed++; });
   if(res)res.innerHTML=failed
     ? '<span style="color:var(--crit)">✗ '+failed+' of '+ids.length+' failed (see <a href="/web/tags-log.html">log</a>)</span>'
-    : '<span style="color:var(--ok)">✓ '+N0(o.assets)+' asset(s) re-tagged → <b>'+esc(o.target||app)+'</b> — refresh navi.db, then <b>▶ Run</b> to see it land. <a href="/web/tags-log.html">log</a></span>';
+    : '<span style="color:var(--ok)">✓ '+N0(o.assets)+' asset(s) re-tagged → <b>'+esc(o.target||app)+'</b> — sync navi.db, then <b>▶ Run</b> to see it land. <a href="/web/tags-log.html">log</a></span>';
 }
 const N0=v=>(v==null?0:v).toLocaleString();
 function snkRender(){ const wrap=document.getElementById('snkGraph'); if(!SNK){ wrap.innerHTML=''; return; }
@@ -539,7 +539,7 @@ function snkRender(){ const wrap=document.getElementById('snkGraph'); if(!SNK){ 
   const dispItems=pool.filter(it=>SNK_DNODE[it.status]).sort((a,b)=>b.assets-a.assets);
   const restItems=pool.filter(it=>!SNK_DNODE[it.status]).sort((a,b)=>b.assets-a.assets);
   const items=restItems.slice(0,N).concat(dispItems.slice(0,N)).sort((a,b)=>b.assets-a.assets);
-  if(!items.length){ wrap.innerHTML='<p class="sub" style="padding:14px">No routes/paths with assets to chart. Assign owners / refresh navi.db, then rebuild.</p>'; return; }
+  if(!items.length){ wrap.innerHTML='<p class="sub" style="padding:14px">No routes/paths with assets to chart. Assign owners / sync navi.db, then rebuild the map.</p>'; return; }
   const links=[], ownerTot={}, UN='⛔ Unassigned';
   items.forEach(it=>{ const fi=items.indexOf(it);
     if(SNK_DNODE[it.status]){ const node=SNK_DNODE[it.status]; links.push({fi,to:node,v:it.assets,kind:it.status}); ownerTot[node]=(ownerTot[node]||0)+it.assets; return; }
@@ -624,7 +624,7 @@ async function _qaApply(){
     if(j&&j.status==='done'&&j.ok!==false&&!(j.result&&j.result.warning)){ done++; if(st){st.textContent='✓ tagged';st.style.color='var(--ok)';} }
     else if(j&&j.status==='error'){ failed++; if(st){st.textContent='✗ '+(j.message||'failed');st.style.color='var(--crit)';} }
     else if(st){ st.textContent='running…'; } });
-  flash('qaFlash','Tagged '+done+(failed?', '+failed+' failed':'')+' of '+QA.length+' → '+esc(owner)+'. <b>↻ Refresh navi.db</b> (Ownership coverage), then <b>↻ Rebuild</b> to watch the gaps close on the Sankey and the map.', failed?'warn':'ok');
+  flash('qaFlash','Tagged '+done+(failed?', '+failed+' failed':'')+' of '+QA.length+' → '+esc(owner)+'. <b>↻ Sync navi.db</b> (Ownership coverage), then <b>↻ Rebuild map</b> to watch the gaps close on the Sankey and the map.', failed?'warn':'ok');
 }
 document.getElementById('qaTag').onclick=qaApply;
 document.getElementById('qaOwner').addEventListener('keydown',e=>{ if(e.key==='Enter')qaApply(); });

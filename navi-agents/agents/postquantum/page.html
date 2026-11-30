@@ -112,7 +112,7 @@ async function run(){
   flashClear('flash');
   if(R.overview_error) flash('flash','⚠ '+esc(R.overview_error),'warn');
   else if(R.note) flash('flash','ℹ '+esc(R.note),'warn');
-  else if(!R.assets) flash('flash',tagScope()?'No quantum-vulnerable crypto found on the assets tagged '+esc(tagScopeLabel())+'.':'No quantum-vulnerable crypto found in navi.db yet. Refresh navi.db after a scan that collects certificates and TLS/SSH plugins.','warn');
+  else if(!R.assets) flash('flash',tagScope()?'No quantum-vulnerable crypto found on the assets tagged '+esc(tagScopeLabel())+'.':'No quantum-vulnerable crypto found in navi.db yet. Sync navi.db after a scan that collects certificates and TLS/SSH plugins.','warn');
   render();
 }
 

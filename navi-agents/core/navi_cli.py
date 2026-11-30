@@ -249,7 +249,7 @@ def removal_verdict(stdout, stderr=""):
     jobs = re.findall(r"job uuid\s*:\s*([0-9a-f-]{8,})", text, re.I)
     if started and "did not yield any results" in low and not jobs:
         return {"ok": False, "jobs": [], "reason": "navi.db has no assets carrying this tag, so navi had "
-                "nothing to strip. Refresh navi.db (navi config update assets) and run the removal again."}
+                "nothing to strip. Sync navi.db (navi config update assets) and run the removal again."}
     if started and jobs:
         return {"ok": True, "jobs": jobs[:20], "reason": ""}
     if started:
@@ -702,7 +702,7 @@ def _tag_exec(category: str, value: str, query: str = "", remove: bool = False,
                 res["message"] = "tag NOT removed — " + rv["reason"]
         elif no_op:
             res["warning"] = ("navi ran OK but reported NO assets were tagged — the selector "
-                              "matched nothing in navi.db. Refresh navi.db (navi update) or "
+                              "matched nothing in navi.db. Sync navi.db (navi config update assets) or "
                               "check the query/plugin/filter. navi said: " + (summary or "(no output)"))
         elif not ok:
             res["message"] = summary or ("navi exited %d" % p.returncode)

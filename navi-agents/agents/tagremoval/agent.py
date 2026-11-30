@@ -23,7 +23,7 @@ class TagRemovalAgent(Agent):
     icon = "🗑️"
     description = ("Tag Removal — lists every tag in the tenant and removes the ones you "
                   "pick (visible in the Tagging log). Choices can feed the AI "
-                  "Contract, which removes them first, pauses, runs navi update, "
+                  "Contract, which removes them first, pauses, syncs navi.db, "
                   "then re-runs the tagging workflow.")
 
     def summary(self):

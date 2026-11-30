@@ -9,13 +9,13 @@
 
   <section class="card">
     <div class="toolbar"><div><h2 style="margin:0"><img class="bicon" src="/static/icons/tagremoval.png?v=1" alt="" aria-hidden="true" draggable="false"> Tag Removal</h2>
-      <p class="sub" style="margin:2px 0 0">Tag Removal lists the tags <b>in navi.db</b> — the only ones navi can strip. Each removal runs <span class="mono">navi enrich tag … -remove</span> against the assets navi.db says carry it and shows in the <a href="/web/tags-log.html">Tagging log</a> as a <b>remove</b> job. Tags that exist only in Tenable are listed separately in the <a href="#cmpCard">compare</a> below — they sit on assets navi.db doesn't hold, so they can't be removed from here. Send your picks to the <a href="/agents/contract/page.html">Automation Station</a> and it will remove them first, pause, refresh navi.db, then re-run the tagging workflow.</p></div></div>
+      <p class="sub" style="margin:2px 0 0">Tag Removal lists the tags <b>in navi.db</b> — the only ones navi can strip. Each removal runs <span class="mono">navi enrich tag … -remove</span> against the assets navi.db says carry it and shows in the <a href="/web/tags-log.html">Tagging log</a> as a <b>remove</b> job. Tags that exist only in Tenable are listed separately in the <a href="#cmpCard">compare</a> below — they sit on assets navi.db doesn't hold, so they can't be removed from here. Send your picks to the <a href="/agents/contract/page.html">Automation Station</a> and it will remove them first, pause, sync navi.db, then re-run the tagging workflow.</p></div></div>
 
     <div class="flash" id="syncBanner" style="display:block;margin-top:10px;background:rgba(251,191,36,.12);color:var(--warn);border:1px solid rgba(251,191,36,.4)">
-      <b>⚠ Removals only reach the assets in navi.db.</b> navi's asset sync pulls assets seen in the last <b>N days</b> (90 by default) and never deletes the ones that age out or fall off licensing — so navi.db can hold assets Tenable no longer licenses, and Tenable can hold tagged assets navi.db never pulled. <span class="mono">-remove</span> strips from navi.db's view, so tags on assets outside it stay put. Keep navi.db current (assets sync), and if it has drifted, <a href="/web/settings.html#secRebuild">rebuild navi.db</a> with the window you need.
+      <b>⚠ Removals only reach the assets in navi.db.</b> navi's asset sync pulls assets seen in the last <b>N days</b> (90 by default) and never deletes the ones that age out or fall off licensing — so navi.db can hold assets Tenable no longer licenses, and Tenable can hold tagged assets navi.db never pulled. <span class="mono">-remove</span> strips from navi.db's view, so tags on assets outside it stay put. Keep navi.db current (assets sync), and if it has drifted, <a href="/web/settings.html#secRebuild">rebuild the navi.db tables</a> with the window you need.
       <div class="dk-row" id="deltaRow" style="margin-top:8px;display:flex;gap:6px;flex-wrap:wrap;align-items:center"><span class="sub">asset delta — navi.db vs Tenable licensed · ▶ Load to check</span></div>
       <div style="margin-top:8px;display:flex;gap:6px;flex-wrap:wrap;align-items:center">
-        <button class="btn sm" id="updBtn">↻ Update assets (rebuild tags table)</button>
+        <button class="btn sm" id="updBtn" title="navi config update assets — syncs assets and their tags from Tenable VM; drops nothing">↻ Sync assets + tags</button>
         <span class="chip" id="updState">removals act on the tags table as of the last assets sync</span>
       </div>
     </div>
@@ -95,7 +95,7 @@ async function compare(){
     '</div>';
   if(!CMP.tenOk) html+='<p class="warn" style="margin:8px 0 0">Tenable side unavailable ('+esc(CMP.tenMsg||'navi explore info tags failed')+') — can\'t confirm sync state. Treat removals as risky until this loads.</p>';
   if(ghosts.length){
-    html+='<p style="margin:10px 0 4px"><b>Tenable only — not removable from here.</b> No navi.db asset carries these, so navi has nothing to strip. They sit on assets navi.db doesn\'t hold — older than the pull window or no longer licensed. To reach them, <a href="/web/settings.html#secRebuild">rebuild navi.db</a> with a wider window (more days), or remove them in Tenable.</p>'+
+    html+='<p style="margin:10px 0 4px"><b>Tenable only — not removable from here.</b> No navi.db asset carries these, so navi has nothing to strip. They sit on assets navi.db doesn\'t hold — older than the pull window or no longer licensed. To reach them, <a href="/web/settings.html#secRebuild">rebuild the navi.db tables</a> with a wider window (more days), or remove them in Tenable.</p>'+
       '<div style="overflow-x:auto"><table><thead><tr><th>Category</th><th>Value</th><th style="width:110px">navi.db assets</th></tr></thead><tbody>'+
       ghosts.map(g=>'<tr><td>'+esc(g.cat||'')+'</td><td><b>'+esc(g.val||'')+'</b></td><td class="mono">'+(g.c===null?'<span class="crit">missing</span>':'<span class="crit">0</span>')+'</td></tr>').join('')+
       '</tbody></table></div>';
@@ -114,7 +114,7 @@ async function updateAssets(){
   }else{
     s.textContent='could not start ('+esc((o&&(o.message||o.error))||'navi not available')+') — run `navi config update assets` at the CLI';
   }
-  setTimeout(()=>{ b.disabled=false; b.textContent='↻ Update assets (rebuild tags table)'; }, 4000);
+  setTimeout(()=>{ b.disabled=false; b.textContent='↻ Sync assets + tags'; }, 4000);
 }
 function selected(){ return [...SELECTED.values()]; }
 function syncButtons(){ const n=SELECTED.size; document.getElementById('selCount').textContent=n+' selected';
@@ -196,7 +196,7 @@ async function removeSel(){
   let o; try{ o=await API.post('remove',{tags,confirm:true}); }catch(e){ o={ok:false,error:e.message}; }
   if(!o.ok){ flash('flash','✗ '+esc(o.error||'failed'),'crit'); reset(); scroll(); return; }
   const sk=(o.skipped||[]);
-  flash('flash','✓ queued '+o.queued+' removal job(s) — watch them in the <a href="/web/tags-log.html">Tagging log</a> (they appear as <b>remove</b>; <b>navi output</b> shows what navi did). Allow the ~30-min propagation window, run an <b>assets update</b>, then <b>↻ Reload</b> to confirm the tags cleared.'+
+  flash('flash','✓ queued '+o.queued+' removal job(s) — watch them in the <a href="/web/tags-log.html">Tagging log</a> (they appear as <b>remove</b>; <b>navi output</b> shows what navi did). Allow the ~30-min propagation window, run an <b>assets sync</b>, then <b>↻ Reload</b> to confirm the tags cleared.'+
     (sk.length?'<br><b>Skipped '+sk.length+'</b> — not in navi.db, so navi can\'t remove them: '+sk.slice(0,8).map(t=>esc((t.category||'')+' : '+(t.value||''))).join(' · ')+(sk.length>8?' …':''):''),sk.length?'warn':'ok');
   scroll(); reset();
 }
@@ -205,7 +205,7 @@ async function toContract(){
   flash('flash','<span class="spin"></span> adding to Automation Station removal phase…','run');
   let o; try{ o=await API.post('add_to_contract',{tags}); }catch(e){ o={ok:false,error:e.message}; }
   if(!o.ok){ flash('flash','✗ '+esc(o.error||'failed'),'crit'); return; }
-  flash('flash','✓ added '+o.added+' tag(s) to the contract ('+o.total+' total in the removal list). Open the <a href="/agents/contract/page.html">Automation Station</a> → Tag removal to review. When armed, the contract removes these first, pauses, runs navi update, then re-tags.','ok');
+  flash('flash','✓ added '+o.added+' tag(s) to the contract ('+o.total+' total in the removal list). Open the <a href="/agents/contract/page.html">Automation Station</a> → Tag removal to review. When armed, the contract removes these first, pauses, syncs navi.db, then re-tags.','ok');
 }
 document.getElementById('loadBtn').onclick=()=>{ load(); compare(); loadDelta(); };
 document.getElementById('trFilter').onclick=()=>{ TRF=!TRF; PAGE=0; if(TAGS.length) renderTags(); else renderTrFilter(); };
@@ -232,7 +232,7 @@ async function loadDelta(){
     chip('licensed in Tenable: <b>'+f(t.licensed)+'</b>',false,t.licensed==null?(t.message||''):'navi explore info licensed')+
     (d!=null?chip('delta: <b>'+(d>0?'+':'')+f(d)+'</b>',d>0,'navi.db minus licensed — more in navi.db means stale / unlicensed assets navi still holds and the Ensemble can still tag'):'')+
     (nv.stale!=null?chip('last seen &gt; '+(nv.days||90)+'d: <b>'+f(nv.stale)+'</b>',nv.stale>0,'navi.db assets whose last_found is older than the window'+(nv.oldest_last_found?' · oldest '+nv.oldest_last_found:'')):'')+
-    (o.verdict==='drift'?'<a class="btn ghost sm" href="/web/settings.html#secRebuild">🧹 Rebuild navi.db…</a>':'');
+    (o.verdict==='drift'?'<a class="btn ghost sm" href="/web/settings.html#secRebuild">🧹 Rebuild navi.db tables…</a>':'');
 }
 // explicit-run: ▶ Load reads navi.db's tags AND calls Tenable (compare + licensed count), so
 // nothing runs on open; the page cache restores the last load.

@@ -93,7 +93,7 @@
 
   <section class="card" id="release">
     <div class="toolbar"><div><h3 style="margin:0">Run the Ensemble — keep the Ensemble ready</h3>
-      <p class="sub" style="margin:2px 0 0">Refresh navi.db, optimize it, then run the Ensemble — so every page is already populated when someone logs in. Runs in this order, one step at a time: the <b>navi updates</b> you pick → <span class="mono">navi config optimize</span> → <b>⚡ Optimize for the Ensemble</b> → <b>Run the Ensemble</b>. It writes navi.db and the page cache only — never to Tenable.</p></div>
+      <p class="sub" style="margin:2px 0 0">Sync navi.db, optimize it, then run the Ensemble — so every page is already populated when someone logs in. Runs in this order, one step at a time: the <b>navi syncs</b> you pick → <span class="mono">navi config optimize</span> → <b>⚡ Optimize for the Ensemble</b> → <b>Run the Ensemble</b>. It writes navi.db and the page cache only — never to Tenable.</p></div>
       <span class="chip" id="rpChip" style="margin-left:auto">…</span></div>
     <label class="sub" style="display:flex;gap:6px;align-items:center;margin:8px 0 4px;font-weight:600"><input type="checkbox" id="rpEnabled"> Schedule is on</label>
     <div class="rpgrid">
@@ -103,7 +103,7 @@
         <div class="sub rpnote" id="rpStartNote"></div>
         <label class="sub rpl"><input type="checkbox" id="rpAfter"> After each contract cycle that tags — wait <input id="rpWait" type="number" min="0" max="720" class="fld" style="width:64px"> min first, so Tenable has applied the new tags</label>
       </div>
-      <div class="rpbox"><div class="rph">navi updates</div><div id="rpUpdates" class="rpchecks"></div></div>
+      <div class="rpbox"><div class="rph">navi syncs</div><div id="rpUpdates" class="rpchecks"></div></div>
       <div class="rpbox"><div class="rph">Then</div>
         <label class="sub rpl"><input type="checkbox" id="rpNaviOpt"> <span class="mono">navi config optimize</span> — navi's own indexes</label>
         <label class="sub rpl"><input type="checkbox" id="rpHxOpt"> ⚡ Optimize for the Ensemble — the Ensemble's indexes + summary tables (<a href="/web/settings.html">Settings</a>)</label>
@@ -155,11 +155,11 @@
 
   <section class="card">
     <div class="toolbar"><h3 style="margin:0">🗑️ Tag removal (Tag Removal)</h3><span class="chip" id="remCount" style="margin-left:auto"></span></div>
-    <p class="sub" style="margin:2px 0 8px">When armed, the contract <b>removes these tags first</b>, forces a pause, runs <span class="mono">navi update</span>, then re-runs the tagging workflow. Add tags from the <a href="/agents/tagremoval/page.html">Tag Removal</a> agent, or type them below.</p>
+    <p class="sub" style="margin:2px 0 8px">When armed, the contract <b>removes these tags first</b>, forces a pause, syncs navi.db (<span class="mono">navi config update assets</span>), then re-runs the tagging workflow. Add tags from the <a href="/agents/tagremoval/page.html">Tag Removal</a> agent, or type them below.</p>
     <div class="toolbar">
       <label class="sub"><input type="checkbox" id="remEnabled"> enable removal phase</label>
       <label class="sub">pause <input id="remPause" type="number" min="0" class="fld" style="width:64px"> min before re-tagging</label>
-      <label class="sub"><input type="checkbox" id="remNaviupd"> run <span class="mono">navi update</span> after removal</label>
+      <label class="sub"><input type="checkbox" id="remNaviupd"> sync navi.db (assets) after removal</label>
       <span style="margin-left:auto;display:flex;gap:6px"><button class="btn ghost sm" id="remAdd">+ tag</button><button class="btn ghost sm" id="remClear">Clear list</button></span>
     </div>
     <p class="sub trhint" style="display:none;margin:8px 0 0;color:var(--warn,#fbbf24)"></p>
@@ -268,7 +268,7 @@ function renderPlan(p){ LASTPLAN=p; LASTARMED=!!(p&&p.armed); const blocks=p.age
   document.getElementById('planOut').innerHTML='<div style="overflow-x:auto"><table><thead><tr><th>Agent</th><th>Candidates</th><th>Selected</th><th>How</th><th>Sample</th></tr></thead><tbody>'+
     blocks.map(b=>`<tr><td><b>${esc(agentLabel(b.agent))}</b></td><td>${b.error?'<span class="sub" style="color:var(--crit)">'+esc(b.error)+'</span>':(b.needs_input?'<span class="sub" style="color:var(--warn,var(--mut))">'+esc(b.needs_input)+'</span>':(b.candidates||0))}</td><td>${b.selected||0}${(b.commands||0)>(b.selected||0)?' <span class="sub" style="font-size:11px">('+esc(String(b.commands))+' navi cmds)</span>':''}</td><td class="sub">${esc(b.note||'')}</td><td class="sub" style="font-size:11px">${esc((b.items||[]).slice(0,4).map(i=>i.label).join(', '))}${(b.items||[]).length>4?'…':''}</td></tr>`).join('')+
     '</tbody></table></div>'+(p.tag_prefix?'<p class="sub" style="margin-top:8px;color:var(--warn,#fbbf24)">🧪 Test run is on — every planned tag is written as <b class="mono">'+esc(p.tag_prefix)+'&lt;category&gt;</b>. ACR rules and the removal list use the category exactly as typed (a specialist-created tag is now <span class="mono">'+esc(p.tag_prefix)+'…</span>).</p>':'')+(p.acr&&p.acr.length?'<p class="sub" style="margin-top:8px">+ '+p.acr.length+' ACR change(s)'+(p.protect_acr?' · 🛡️ then NO : UPDATE on the assets they change':'')+'</p>'+acrPlanTable(p):'')+
-    ((p.removal&&p.removal.enabled&&(p.removal.tags||[]).length)?'<p class="sub" style="margin-top:6px">🗑️ Removal phase: strips <b>'+p.removal.tags.length+'</b> tag(s) first, pauses '+(p.removal.pause_minutes!=null?p.removal.pause_minutes:30)+' min, runs <span class="mono">navi update</span>, then re-tags.</p>':'')+
+    ((p.removal&&p.removal.enabled&&(p.removal.tags||[]).length)?'<p class="sub" style="margin-top:6px">🗑️ Removal phase: strips <b>'+p.removal.tags.length+'</b> tag(s) first, pauses '+(p.removal.pause_minutes!=null?p.removal.pause_minutes:30)+' min, syncs navi.db, then re-tags.</p>':'')+
     '<p class="sub" style="margin-top:6px">'+(p.armed?(WRITES?'Armed — a cycle will execute these via the background tag queue.':'Armed, but writes are gated (set NAVI_ALLOW_WRITES=1).'):'Disarmed — planning only.')+'</p>'; }
 function acrPlanTable(p){ const rows=p.acr_preview||[]; if(!rows.length) return '';
   const n=x=>Number(x||0).toLocaleString();
@@ -279,7 +279,7 @@ function acrPlanTable(p){ const rows=p.acr_preview||[]; if(!rows.length) return 
 function renderLoop(sched){ const box=document.getElementById('loop');
   API.post('loop_log').then(o=>{ const log=o.loop_log||[]; const s=sched||{};
     const hdr=`<p class="sub">Scheduler: <b>${s.running?'running':'stopped'}</b>${s.next_run?(' · next ~'+new Date(s.next_run*1000).toLocaleTimeString()):''}</p>`;
-    box.innerHTML=hdr+(log.length?'<div style="overflow-x:auto"><table><thead><tr><th>Started</th><th title="armed = the autonomous loop · manual = ⚡ Execute one cycle now · plan = nothing written">Mode</th><th>Queued</th><th>ACR</th><th title="assets tagged NO : UPDATE after the ACR rules">Protected</th><th>navi update</th><th>QA</th></tr></thead><tbody>'+
+    box.innerHTML=hdr+(log.length?'<div style="overflow-x:auto"><table><thead><tr><th>Started</th><th title="armed = the autonomous loop · manual = ⚡ Execute one cycle now · plan = nothing written">Mode</th><th>Queued</th><th>ACR</th><th title="assets tagged NO : UPDATE after the ACR rules">Protected</th><th>navi sync</th><th>QA</th></tr></thead><tbody>'+
       log.map(e=>`<tr><td class="sub" style="font-size:11px">${esc((e.started||'').replace('T',' ').replace('Z',''))}</td><td>${esc(e.mode||(e.armed?'armed':'plan'))}</td><td>${e.queued_tags||0}</td><td>${e.acr_applied||0}</td><td>${e.acr_protected||0}</td><td class="sub">${esc(((e.navi_update||{}).started||[]).join(',')||(e.navi_update||{}).skipped||'')}</td><td><span class="badge ${e.qa&&e.qa.verdict==='ok'?'b-ready':'b-err'}">${esc(e.qa?String(e.qa.verdict):'—')}</span> <span class="sub">Δtags ${esc(e.qa?(e.qa.tag_delta==null?'?':String(e.qa.tag_delta)):'?')}</span></td></tr>`).join('')+'</tbody></table></div>':'<p class="sub">No cycles yet.</p>'); });
 }
 document.getElementById('fromLog').onclick=async()=>{ flash('flash','<span class="spin"></span> building from tag log…','run'); const o=await API.post('build_from_log'); C=o.contract; renderForm();
@@ -312,7 +312,7 @@ document.getElementById('runBtn').onclick=async()=>{ if(!confirm((C&&C.armed?'Ru
   if(!await push()) return; flash('flash','<span class="spin"></span> running one cycle…','run'); let o; try{ o=await API.post('run_now',{confirm:true}); }catch(e){ flashClear('flash'); flash('flash','✗ '+esc(e.message||'run failed'),'crit'); return; } flashClear('flash'); renderPlan((o.cycle&&o.cycle.plan)||{agents:[]}); refresh(); const cy=o.cycle||{}, q=cy.queued_tags||0, rj=(cy.removal||{}).removed_jobs||0, ac=cy.acr_applied||0;
   if(cy.skipped) flash('flash','⚠ Nothing applied — '+esc(cy.skipped),'warn');
   else if(!q&&!rj&&!ac) flash('flash','⚠ Cycle ran but queued nothing — every enabled specialist matched 0 assets (see the plan above), or writes are gated on this server.','warn');
-  else flash('flash','✓ Cycle applied — '+q+' tag job(s)'+(rj?', '+rj+' removal(s)':'')+(ac?', '+ac+' ACR rule(s)':'')+' queued. Track them in the Tagging log; navi.db refreshes in the background (navi config update assets → vulns).','ok'); };
+  else flash('flash','✓ Cycle applied — '+q+' tag job(s)'+(rj?', '+rj+' removal(s)':'')+(ac?', '+ac+' ACR rule(s)':'')+' queued. Track them in the Tagging log; navi.db syncs in the background (navi config update assets → vulns).','ok'); };
 document.getElementById('armBtn').onclick=async()=>{
   const btn=document.getElementById('armBtn'); const lbl=btn.textContent; btn.disabled=true; btn.textContent='…';
   try{
@@ -502,7 +502,7 @@ function paintStatus(o){ RP=o; const c=o.config, st=o.state||{}, running=st.stat
       +h.map(x=>'<tr><td class="sub">'+esc(new Date((x.started||0)*1000).toLocaleString())+'</td><td>'+esc(x.trigger||'')+'</td><td>'+esc(fmtD(x.total_s))+'</td><td><span class="badge '+(x.status==='done'?'b-ready':'b-err')+'">'+esc(x.status)+'</span></td><td class="sub">'
         +esc((x.steps||[]).filter(s=>s.status!=='done').map(s=>s.label+' '+s.status).join(' · ')||'all done')+'</td><td>'
         +(x.log?'<a href="#" class="rplog" data-log="'+esc(x.log)+'" data-which="run summary">📄 run</a>':'')
-        +(x.steps||[]).filter(s=>s.log).map(s=>' · <a href="#" class="rplog" data-log="'+esc(s.log)+'" data-which="'+esc(s.label)+'" title="'+esc(s.label)+'">'+esc(String(s.label||'').replace(/^navi update — /,''))+'</a>').join('')
+        +(x.steps||[]).filter(s=>s.log).map(s=>' · <a href="#" class="rplog" data-log="'+esc(s.log)+'" data-which="'+esc(s.label)+'" title="'+esc(s.label)+'">'+esc(String(s.label||'').replace(/^navi (update|sync) — /,''))+'</a>').join('')
         +(!x.log&&!(x.steps||[]).some(s=>s.log)?'<span class="sub">—</span>':'')+'</td></tr>').join('')+'</tbody></table></details>'):'';
   $('rpHist').querySelectorAll('.rplog').forEach(a=>a.onclick=e=>{ e.preventDefault(); $('rpFollow').checked=false; cliShowLog(a.dataset.log, a.dataset.which||'audit log'); });
   clearTimeout(RP_T); RP_T=setTimeout(load, running?3000:60000);
@@ -516,7 +516,7 @@ $('rpSave').onclick=async function(){ const cfg=cfgFromForm();
   if(cfg.enabled){
     const parts=[]; if(cfg.daily) parts.push('every '+(cfg.days==='weekdays'?'weekday':'day')+', ready by '+cfg.ready_by); if(cfg.after_tagging) parts.push('after each tagging cycle (wait '+cfg.wait_minutes+' min)');
     if(!parts.length){ msg('Pick “Daily” and/or “After each contract cycle”.','crit'); return; }
-    if(!confirm('Turn on the Run the Ensemble schedule — '+parts.join(' and ')+'?\n\nEach run: '+(cfg.updates.length?'navi update '+cfg.updates.join(', ')+' → ':'')+(cfg.navi_optimize?'navi config optimize → ':'')+(cfg.hx_optimize?'⚡ Optimize (writes indexes into navi.db) → ':'')+(cfg.release?'Run the Ensemble':'')+'.\nNothing is written to Tenable.')) return;
+    if(!confirm('Turn on the Run the Ensemble schedule — '+parts.join(' and ')+'?\n\nEach run: '+(cfg.updates.length?'navi sync '+cfg.updates.join(', ')+' → ':'')+(cfg.navi_optimize?'navi config optimize → ':'')+(cfg.hx_optimize?'⚡ Optimize (writes indexes into navi.db) → ':'')+(cfg.release?'Run the Ensemble':'')+'.\nNothing is written to Tenable.')) return;
   }
   this.disabled=true; msg('<span class="spin"></span> saving…');
   let o; try{ o=await jpost('/api/contract/release_save',{config:cfg, confirm:true}); }catch(e){ o={ok:false,error:e.message}; }
@@ -525,7 +525,7 @@ $('rpSave').onclick=async function(){ const cfg=cfgFromForm();
   msg(o.config.enabled?'✓ Saved — '+(o.config.daily&&o.next_start?'next start '+esc(when(o.next_start)):'on'):'✓ Saved — schedule is off');
   fillForm(o); paintStatus(o); };
 $('rpRun').onclick=async function(){ const cfg=cfgFromForm();
-  if(!confirm('Run the pipeline now? '+(cfg.updates.length?'navi update '+cfg.updates.join(', ')+' → ':'')+(cfg.navi_optimize?'navi config optimize → ':'')+(cfg.hx_optimize?'⚡ Optimize → ':'')+(cfg.release?'Run the Ensemble':'')+'.\nIt runs in the background (it can take hours on a big navi.db); nothing is written to Tenable.')) return;
+  if(!confirm('Run the pipeline now? '+(cfg.updates.length?'navi sync '+cfg.updates.join(', ')+' → ':'')+(cfg.navi_optimize?'navi config optimize → ':'')+(cfg.hx_optimize?'⚡ Optimize → ':'')+(cfg.release?'Run the Ensemble':'')+'.\nIt runs in the background (it can take hours on a big navi.db); nothing is written to Tenable.')) return;
   this.disabled=true; msg('<span class="spin"></span> starting…');
   let o; try{ o=await jpost('/api/contract/release_run',{config:cfg, confirm:true}); }catch(e){ o={ok:false,error:e.message}; }
   if(!o||!o.ok){ this.disabled=false; msg('✗ '+esc((o&&o.error)||'could not start'),'crit'); return; }

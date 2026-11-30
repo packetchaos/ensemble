@@ -119,7 +119,7 @@ async function run(){
   ['scnTbl','polTbl','scaTbl','slowTbl'].forEach(hPageReset);
   const m=DATA.metrics||{};
   if(!m.assets) flash('flash',tagScope()?'No assets carry the tag '+esc(tagScopeLabel())+' in navi.db.':'No assets in navi.db.','warn');
-  else if(!m.scanned) flash('flash','No Nessus Scan Information (plugin 19506) in navi.db'+esc(tagScopeNote(' for the assets tagged '))+' — run a navi update that includes vulns.','warn');
+  else if(!m.scanned) flash('flash','No Nessus Scan Information (plugin 19506) in navi.db'+esc(tagScopeNote(' for the assets tagged '))+' — sync navi.db, including vulns (Settings).','warn');
   else flashClear('flash');
   render();
   // evidence deep link (Ensemble Report): ?view=blind → the asset table filtered to it

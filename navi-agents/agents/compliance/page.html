@@ -78,7 +78,7 @@ function render(){
   }
   if(!OV.available){
     B.innerHTML=`<section class="card"><div class="setupcard"><div class="big">⚖️ No compliance data yet</div>
-      <p class="sub">Compliance Overview reads the <b>compliance</b> table. Populate it with <span class="mono">navi config update compliance</span> (needs audit/benchmark scans in Tenable), then refresh.</p></div></section>`;
+      <p class="sub">Compliance Overview reads the <b>compliance</b> table. Populate it with <span class="mono">navi config update compliance</span> (needs audit/benchmark scans in Tenable), then sync.</p></div></section>`;
     return;
   }
   const bs=OV.by_status||{}, rows=OV.assets_rows||[]; let h='';

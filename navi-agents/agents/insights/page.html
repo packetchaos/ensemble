@@ -234,7 +234,7 @@ function renderFresh(){
   const when=`<b title="${esc(absT(R.at||R.built_at))}">${esc(ago(R.at||R.built_at))}</b>`;
   let msg, cls='fresh';
   if(D.state==='stale'){ cls+=' warn';
-    msg=`⚠ Built from a release ${when} — <b>navi.db has been updated since</b> (new scan data isn't reflected here).`; }
+    msg=`⚠ Built from a release ${when} — <b>navi.db has been synced since</b> (new scan data isn't reflected here).`; }
   else if(D.state==='partial'){ cls+=' warn';
     const miss=C.filter(c=>!/^(fresh|user|stale)$/.test(c.status));
     msg=`<b>${R.hounds_present} of ${R.hounds_total}</b> specialists in this picture · released ${when}`+(miss.length?` · missing: `+miss.map(c=>`<a href="${esc(c.href)}">${esc(c.label)}</a>${c.note?' ('+esc(c.note)+')':' ('+esc(SL[c.status])+')'}`).join(', '):'')+'. Cards that need them say so.'; }

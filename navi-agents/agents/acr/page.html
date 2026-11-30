@@ -304,7 +304,7 @@ function renderMetrics(){
     {title:'Protection · navi.db',
      hero:mk(m.protected,'assets ACR-protected (NO : UPDATE)','/agents/ex_tags/page.html?key=NO&value=UPDATE','ok','Tag Explorer · NO : UPDATE','Assets navi.db shows tagged exactly NO : UPDATE — navi enrich acr never changes them'),
      chips:[mk(m.protected_never_changed,'protected, never changed by the Ensemble','/agents/ex_tags/page.html?key=NO&value=UPDATE','none','Tag Explorer · NO : UPDATE','Protected by someone else (or before the ACR log existed)'),
-            mk(m.pending,'protection requested, awaiting navi.db sync','#secProtect','info','Protection · pending','NO : UPDATE queued by a specialist; counts for navi after navi update assets','pending'),
+            mk(m.pending,'protection requested, awaiting navi.db sync','#secProtect','info','Protection · pending','NO : UPDATE queued by a specialist; counts for navi after the next navi.db sync (assets)','pending'),
             mk(m.respected,'times navi respected NO : UPDATE','/web/acr-log.html?result=skipped_protected','info','ACR log · skipped_protected','ACR-log rows where a change skipped a protected asset')]},
     {title:'Changed by the Ensemble · ACR log',
      hero:mk(m.changed,'assets whose ACR the Ensemble changed'+(m.changed_unchanged?' (incl. '+N(m.changed_unchanged)+' re-sent unchanged)':''),'/web/acr-log.html?result=applied','info','ACR log · applied',"Distinct assets with an applied ACR change (navi re-stamps an ACR it already had with the Ensemble's reason too)"),

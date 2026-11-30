@@ -86,7 +86,8 @@ Every hound behaves the same way, so a user who knows one knows them all.
 | `⚖ Apply …` | An ACR write (gated). | `⚖ Apply ACR change` |
 | `📧 Send …` | Email via Gabriel (gated). | `📧 Send (gated)` |
 | `⚡ …` | Execution with side effects beyond tagging (C2, contract cycles). | `⚡ Arm & run` |
-| `↻ Refresh navi.db` | Re-sync navi.db only — never used to mean "run the hound". | |
+| `↻ Sync navi.db` / `↻ Sync` | **Sync** = pull new and changed data from Tenable VM into navi.db (`navi config update <table>`). Adds and updates rows, drops nothing. Never used to mean "run the hound". Say *sync* in all UI copy, not *update* or *refresh*: navi's `update` command becomes `navi sync` later, and the UI uses the new word now. Literal CLI commands stay as they are today. | `↻ Sync navi.db`, `☕ Sync everything` |
+| `🧹 Rebuild … tables` | **Rebuild** = drop navi.db tables and re-create them from scratch (`navi config update … -rebuild`). Use *rebuild* only for that. A hound's own snapshot or map is re-drawn with a qualified label (`↻ Rebuild map`) that says it doesn't touch navi.db tables. | `🧹 Rebuild tables` |
 | `↻ Reload` (ghost) | Re-fetch the live list on a page that loads it on open (see *No auto-run*). | ACR, Agent Groups, Tag Removal |
 
 `▶` is reserved for reads; a write never starts with `▶`.

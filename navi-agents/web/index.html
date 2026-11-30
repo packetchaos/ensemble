@@ -101,7 +101,7 @@
       <div class="rl"><b>Run the Ensemble</b> — run every specialist in the sidebar's order (Ensemble Report last — it summarises the rest), in the background, so each page is already populated when you open it. Reads only: nothing is tagged, applied or sent. Explorer, Asset Dossier, ACR, Automation Station, Dashboards and the other hands-on tools are left out.</div>
       <button class="relbtn" id="relBtn" type="button">Run the Ensemble</button>
     </div>
-    <div class="sub" id="relSched" style="margin:6px 2px 0;font-size:12.5px">⏰ <b>Keep the Ensemble ready</b> — the <a href="/agents/contract/page.html#release">Automation Station</a> can refresh navi.db (assets, vulns, certs, software …), optimize it and run the Ensemble on a schedule, so everything is ready when you log in.</div>
+    <div class="sub" id="relSched" style="margin:6px 2px 0;font-size:12.5px">⏰ <b>Keep the Ensemble ready</b> — the <a href="/agents/contract/page.html#release">Automation Station</a> can sync navi.db (assets, vulns, certs, software …), optimize it and run the Ensemble on a schedule, so everything is ready when you log in.</div>
     <div id="relProg" class="relprog" style="display:none"></div>
     <div class="no-llm-note sub" style="display:none;margin-top:8px;color:var(--warn,var(--cx-e7c66b))">Set <span class="mono">ANTHROPIC_API_KEY</span> on the server to enable “ask which agent can help”.</div>
 
@@ -409,7 +409,7 @@ async function relSched(){
   else if(c.enabled){
     const trig=[c.daily?'ready by <b>'+esc(c.ready_by)+'</b> '+(c.days==='weekdays'?'on weekdays':'daily')+(o.next_start?' (starts '+esc(at(o.next_start))+')':''):'', c.after_tagging?'after each tagging cycle':''].filter(Boolean).join(' and ');
     h='⏰ <b>Scheduled</b> — '+(trig||'no trigger picked')+(last?' · last run '+esc(at(last.started))+' '+(last.status==='done'?'✓':'<span style="color:var(--crit)">'+esc(last.status)+'</span>'):'')+' · '+link; }
-  else h='⏰ <b>Keep the Ensemble ready</b> — the '+link+' can refresh navi.db (assets, vulns, certs, software …), optimize it and run the Ensemble on a schedule, so everything is ready when you log in.';
+  else h='⏰ <b>Keep the Ensemble ready</b> — the '+link+' can sync navi.db (assets, vulns, certs, software …), optimize it and run the Ensemble on a schedule, so everything is ready when you log in.';
   el.innerHTML=h;
   setTimeout(relSched, st.status==='running'?5000:60000);
 }

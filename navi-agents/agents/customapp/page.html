@@ -178,7 +178,7 @@ async function cappSearch(name,keyword,fb){flash('cappFlash',`<span class="spin"
   let o;try{o=await API.post('search',{keyword});}catch(e){o={ok:false}}
   const res=document.getElementById('cappResult');if(!o.ok){flashClear('cappFlash');res.innerHTML='<p class="sub">Search failed.</p>';return;}
   const routes=o.routes||[]; const SC=tagScope(); const canTag=SC?(o.tag_assets||0):((o.asset_count||0)||routes.length);
-  if(o.needs_setup){ flash('cappFlash','⚠ '+esc(o.setup_hint||'vuln_route / vuln_paths are empty — run navi config update route + paths, then re-sync.'),'crit');
+  if(o.needs_setup){ flash('cappFlash','⚠ '+esc(o.setup_hint||'vuln_route / vuln_paths are empty — run navi config update route + paths, then sync navi.db.'),'crit');
     res.innerHTML='<div class="callbox" style="color:var(--warn)">This agent needs navi.db\'s <span class="mono">vuln_route</span> + <span class="mono">vuln_paths</span> tables. Populate them: <span class="mono">navi config update route</span> then <span class="mono">navi config update paths</span> (they are not part of a normal full sync).</div>'; return; }
   flash('cappFlash',`Found <b>${N(o.path_count)}</b> path(s) on <b>${N(o.asset_count)}</b> asset(s) and <b>${N(o.route_count||0)}</b> route(s) for “${esc(keyword)}”`+esc(tagScopeNote())+(SC?` — tagging here reaches <b>${N(o.tag_assets||0)}</b> of this tag's asset(s).`:'.')+(fb?' <span class="sub">(name parsed locally; set ANTHROPIC_API_KEY for NL)</span>':''),'ok');
   // keep the full result sets and paginate the (potentially huge) match tables to 50/page

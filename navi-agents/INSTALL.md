@@ -138,8 +138,8 @@ export NAVI_BIN=/full/path/to/navi
 
 `navi.db` is a **point-in-time snapshot** — freshness matters. Re-run
 `navi config update assets` / `navi config update vulns` on your normal cadence, use the
-one-click **Refresh navi.db** button in the UI, or schedule it on **AI Contract ▸ Release the
-Hounds** (the navi updates you pick → `navi config optimize` → ⚡ Optimize → every hound
+one-click **↻ Sync navi.db** button in the UI (a *sync* adds and updates rows; **🧹 Rebuild tables** in Settings drops and re-creates them), or schedule it on **AI Contract ▸ Release the
+Hounds** (the navi syncs you pick → `navi config optimize` → ⚡ Optimize → every hound
 pre-run, ready by a time you set).
 
 > **Never commit `navi.db`.** It's a snapshot of your tenant. It's already in
@@ -306,7 +306,7 @@ python3 run.py                    # server starts, prints a URL
 Then in the browser at `http://localhost:8000`:
 
 1. The hub (**Release the Hounds**) shows the pack's cards, and the header shows the
-   version — **v2.44.530** in this release; the middle number is the count of hounds the
+   version — **v2.44.531** in this release; the middle number is the count of hounds the
    server discovered (43). If the hub says "discovering agents…" forever, you're not on the
    served URL or you started `run.py` from the wrong folder.
 2. The header shows your asset count, and **doesn't** say "SAMPLE data" once

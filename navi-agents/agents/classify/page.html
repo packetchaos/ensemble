@@ -681,7 +681,7 @@ async function loadOsBreakdown(){
   OSFAM=(o&&o.ok&&o.result&&o.result.families)||[]; OSSEL=null;
   OSBRES=(o&&o.ok&&o.result)||{ok:false}; renderPageGlance();
   const exp=document.getElementById('osExplorer');
-  if(!OSFAM.length){ exp.querySelector('#osPieA').innerHTML='<div class="pieGrey" style="opacity:.9">No OS fingerprints on the untagged set.<br><span class="sub">Reads OS-ID plugin output (11936), credentialed software-enum, and the OS field. Run <span class="mono">navi update</span> if this looks empty.</span></div>';
+  if(!OSFAM.length){ exp.querySelector('#osPieA').innerHTML='<div class="pieGrey" style="opacity:.9">No OS fingerprints on the untagged set.<br><span class="sub">Reads OS-ID plugin output (11936), credentialed software-enum, and the OS field. Sync navi.db (Settings) if this looks empty.</span></div>';
     document.getElementById('osPieB').innerHTML=''; document.getElementById('osFocus').innerHTML=''; document.getElementById('osTitleB').textContent='Version / type'; return; }
   paintOsA();
   document.getElementById('osPieB').innerHTML='<div class="pieGrey">← click an OS on the left</div>';

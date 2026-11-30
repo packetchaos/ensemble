@@ -206,7 +206,7 @@ function drawLinkage(){ drawFunnel(); drawChampion(); drawLinkKpi(); drawRoutes(
 function drawFunnel(){
   const F=DATA.funnel||{}, wrap=document.getElementById('funnel');
   const stages=[
-    {k:'CVE line-items',v:F.cves||0,c:'var(--cx-f43f5e)',note:'what most teams track — the most duplicated work'},
+    {k:'CVE line-items',v:F.cves||0,c:'var(--cx-f43f5e)',note:'every CVE on every finding, not de-duplicated — the most duplicated work'},
     {k:'Findings (asset × plugin)',v:F.findings||0,c:'var(--cx-fb923c)',note:'the raw ticket backlog'},
     {k:'Plugins — unique fixes',v:F.plugins||0,c:'var(--cx-e7c66b)',note:'one patch clears many CVEs'},
     {k:'Apps / routes — own here',v:F.routes||0,c:'var(--ok)',note:'owner-actionable units'}
@@ -476,7 +476,7 @@ async function disposeGap(i, disp){ const g=GAPS[i]; const res=document.getEleme
   if(!g||!(await confirmGapTag([g],disp)))return;
   if(res)res.innerHTML='<span class="spin"></span> marking '+disp.toLowerCase()+'…';
   const r=await tagGap(g, disp);   // apply bypasses owner-resolution for a disposition
-  if(res)res.innerHTML=r.ok?('<span style="color:'+(DISP_C[disp]||'#8a99ad')+'">'+disp+' ✓ — refresh navi.db, then '+REFRESH_HINT+' to move it to Handled</span>'):r.html;
+  if(res)res.innerHTML=r.ok?('<span style="color:'+(DISP_C[disp]||'#8a99ad')+'">'+disp+' ✓ — sync navi.db, then '+REFRESH_HINT+' to move it to Handled</span>'):r.html;
   if(r.ok){ const row=document.querySelector('.gaprow[data-i="'+i+'"]'); if(row)row.style.opacity='0.5'; }
 }
 function toggleInline(i){ const el=document.getElementById('ginline-'+i); if(!el)return;
@@ -523,7 +523,7 @@ async function tagSelectedHere(){ const owner=(document.getElementById('selOwner
   const items=[...SEL].map(i=>GAPS[i]); let done=0,failed=0;
   res.innerHTML='<span style="color:var(--ok);font-weight:600"><span class="spin"></span> Tags being sent to the Tagging log…</span>'; scroll();
   for(const g of items){ const r=await tagGap(g,owner); r.ok?done++:failed++; }
-  res.innerHTML='<span style="color:'+(failed?'var(--cx-e7c66b)':'var(--ok)')+';font-weight:600">✓ Tags sent to the Tagging log — '+done+(failed?', '+failed+' failed':'')+'. Refresh navi.db, then '+REFRESH_HINT+' to see the map update.</span>'; scroll();
+  res.innerHTML='<span style="color:'+(failed?'var(--cx-e7c66b)':'var(--ok)')+';font-weight:600">✓ Tags sent to the Tagging log — '+done+(failed?', '+failed+' failed':'')+'. Sync navi.db, then '+REFRESH_HINT+' to see the map update.</span>'; scroll();
   if(btn){ btn.disabled=false; btn.textContent=lbl; btn.style.opacity=''; btn.style.transform=''; btn.style.cursor=''; }
 }
 /* hand the selected gaps to Exposure Routes' batch quick-assign and jump there — the shared loop */

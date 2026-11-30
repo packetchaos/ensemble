@@ -1648,7 +1648,7 @@ async function loadPlans(){ let o; try{ o=await API.post('plans',{limit:30}); }c
 $('runsBtn').onclick=()=>{ loadRuns(); loadPlans(); };
 
 /* Sync navi.db — whole estate, background, confirmed (L16) */
-async function syncDb(){ if(!confirm('Sync navi.db now (navi config update assets + vulns)?\nThis refreshes the whole estate in the background and can take a long time on large estates. Rescan the fixed hosts in Tenable first, or the findings will still look open.')) return;
+async function syncDb(){ if(!confirm('Sync navi.db now (navi config update assets + vulns)?\nThis syncs the whole estate from Tenable VM in the background and can take a long time on large estates. Rescan the fixed hosts in Tenable first, or the findings will still look open.')) return;
   flash('flash','<span class="spin"></span> starting the navi.db sync…','run'); let o; try{ o=await API.post('refresh',{}); }catch(e){ o={ok:false,error:e.message}; }
   flash('flash',o&&o.ok?'navi.db sync running in the background.':'✗ '+esc((o&&(o.error||o.message))||'sync failed'),o&&o.ok?'ok':'crit'); setTimeout(loadHosts,1500); }
 $('syncBtn').onclick=syncDb; $('syncBtn2').onclick=syncDb;

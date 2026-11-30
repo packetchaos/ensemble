@@ -186,7 +186,7 @@ function drawRadar(axes){
 function drawReduction(b){
   const F=b.reduction||{}, wrap=document.getElementById('funnel');
   if(!(F.cves||F.plugins)){ wrap.innerHTML='<p class="sub" style="font-size:12.5px">No CVE/plugin linkage in this dataset.</p>'; document.getElementById('champion').innerHTML=''; return; }
-  const stages=[{k:'CVE line-items',v:F.cves||0,c:'#d64545',note:'the most duplicated work'},
+  const stages=[{k:'CVE line-items',v:F.cves||0,c:'#d64545',note:'every CVE on every finding — the most duplicated work'},
     {k:'Findings (asset × plugin)',v:F.findings||0,c:'#eb7434',note:'the raw ticket backlog'},
     {k:'Plugins — unique fixes',v:F.plugins||0,c:'#e0a020',note:'one patch clears many CVEs'},
     {k:'Apps / routes — own here',v:F.routes||0,c:'#1aa06d',note:'owner-actionable units'}];

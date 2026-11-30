@@ -219,7 +219,7 @@ def run(p):
         # action and the status card read it)
         if not tagscope.count(scope[0], scope[1]):
             return {"ok": False, "error": f"no assets carry the tag {scope[0]} : {scope[1]} in navi.db — "
-                                          "check the name, or run navi update assets"}, 200
+                                          "check the name, or sync navi.db assets"}, 200
         res = _classify.classify(None, glance=True, scope=scope)
     else:
         res = AGENT.run()

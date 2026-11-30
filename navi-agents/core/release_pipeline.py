@@ -343,7 +343,7 @@ def _steps(c, wait_s):
     if wait_s:
         s.append({"key": "wait", "label": "Wait %d min for Tenable to apply the new tags" % (wait_s // 60)})
     for k in c["updates"]:
-        s.append({"key": "update:" + k, "label": "navi update — " + UPDATE_LABELS.get(k, k)})
+        s.append({"key": "update:" + k, "label": "navi sync — " + UPDATE_LABELS.get(k, k)})
     if c["navi_optimize"]:
         s.append({"key": "navi_optimize", "label": "navi config optimize"})
     if c["hx_optimize"]:

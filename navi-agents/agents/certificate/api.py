@@ -57,7 +57,7 @@ def _tag_result(k, v, fresh=False):
 
 def _no_assets(k, v):
     return {"ok": False, "error": f"no asset in navi.db carries the tag {tagscope.label(k, v)} — "
-                                  "pick another tag, or run a navi update assets"}, 200
+                                  "pick another tag, or sync navi.db assets"}, 200
 
 
 def _run_ok(run, k, v):

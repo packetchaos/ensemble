@@ -154,7 +154,7 @@ def _publish(res, sc=None):
 
 def _no_tag(sc):
     return {"ok": False, "error": f"no assets carry the tag {tagscope.label(*sc)} in navi.db — "
-                                  "check the tag, or run a navi update of assets"}
+                                  "check the tag, or sync navi.db assets"}
 
 
 def run(p):

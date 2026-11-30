@@ -223,6 +223,15 @@ def t_equivalence():
     check((s["map"].get("funnel") or {}).get("findings") == 12002,
           "exproute: funnel findings counts every vulns row incl. the NULL plugin_id one")
     check((s["map"].get("champion") or {}).get("assets"), "exproute: champion has an asset count")
+    # build 496: CVE line-items are every CVE on every finding (not de-duplicated per plugin)
+    _c = sqlite3.connect(DB)
+    _want = _c.execute("SELECT SUM((length(p.cves)-length(replace(p.cves,'CVE-','')))/4) FROM vulns v "
+                       "JOIN plugins p ON p.plugin_id=v.plugin_id WHERE p.cves IS NOT NULL "
+                       "AND p.cves NOT IN ('','[]','None')").fetchone()[0] or 0
+    _c.close()
+    check((s["map"].get("funnel") or {}).get("cves") == _want,
+          "exproute: funnel CVE line-items count every CVE on every finding (%s == %s)"
+          % ((s["map"].get("funnel") or {}).get("cves"), _want))
 
 
 def t_no_vulns_scan():
