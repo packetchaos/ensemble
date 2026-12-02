@@ -6,10 +6,39 @@
   },
   "fired": {
     "al19fa4150e9b5291": false,
-    "al19fa54d5c57731d": false,
+    "al19fa54d5c57731d": true,
     "al19fa54db22d2ca0": false
   },
   "history": [
+    {
+      "ts": "2026-12-02T14:39:38Z",
+      "source": "contract",
+      "evaluated": 3,
+      "newly": [
+        "Ownerless assets rising"
+      ],
+      "still": 0,
+      "sent": false
+    },
+    {
+      "ts": "2026-12-02T14:38:40Z",
+      "source": "contract",
+      "evaluated": 3,
+      "newly": [],
+      "still": 0,
+      "sent": false
+    },
+    {
+      "ts": "2026-12-02T14:38:40Z",
+      "source": "contract",
+      "evaluated": 3,
+      "newly": [
+        "End-of-life / unsupported software rising",
+        "New CISA KEV exposure"
+      ],
+      "still": 0,
+      "sent": false
+    },
     {
       "ts": "2026-11-21T19:01:47Z",
       "source": "contract",
@@ -354,5 +383,5 @@
       "sent": false
     }
   ],
-  "last_run": "2026-11-21T19:01:47Z"
+  "last_run": "2026-12-02T14:39:38Z"
 }

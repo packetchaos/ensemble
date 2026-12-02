@@ -7,6 +7,7 @@ route/path to an owner; applying a mapping tags every asset on that route/path
 with `Owner:<group-or-user>` via the gated navi tag path.
 """
 from core.errors import swallowed as _swallowed  # no silent excepts
+from core import champion as _champion
 import datetime
 import gzip
 import hashlib
@@ -1260,18 +1261,18 @@ def ownership_map(db_path=None, base=None, scope=None) -> dict:
             funnel = {"cves": int(row.get("cves") or 0), "findings": int(row.get("findings") or 0),
                       "plugins": int(row.get("plugins") or 0), "paths": int(row.get("paths") or 0),
                       "routes": int(row.get("routes") or 0)}
-        cr = q(_pw +
-               "SELECT p.plugin_id,p.name,(length(p.cves)-length(replace(p.cves,'CVE-','')))/4 cve_count "
-               "FROM plugins p JOIN present ON present.plugin_id=p.plugin_id "
-               "WHERE p.cves IS NOT NULL AND p.cves NOT IN ('','[]','None') ORDER BY cve_count DESC LIMIT 1",
-               (_present,))
-        if cr:
-            c = cr[0]
-            champion = {"plugin_id": c.get("plugin_id"), "name": c.get("name"),
-                        "cve_count": int(c.get("cve_count") or 0),
-                        # per-plugin asset count from _base's one scan (a correlated
-                        # COUNT(DISTINCT) per plugin was the slowest query on big tenants)
-                        "assets": plugin_assets(b, c.get("plugin_id"), db_path)}
+        # build 533: the champion is the biggest group of plugins ONE patch clears (every kernel
+        # advisory on a host is one kernel update), ranked by CVE line-items — core/champion.py
+        try:
+            _ff2, _fa2 = _sf(scope, "v.asset_uuid") if scope else ("", ())
+            champion = _champion.compute(
+                db_path, counts=({str(k): int(n or 0) for k, n in _json.loads(_present)} if scope else None),
+                scope_frag=_ff2, scope_args=_fa2)
+        except db.QueryTimeout:
+            raise
+        except Exception as e:
+            _swallowed(e)
+            champion = None
 
     # Owner tags that DON'T map to any route or path — surfaced (not silently dropped) so
     # you can see exactly what's not landing on the Sankey and why. These are usually tags

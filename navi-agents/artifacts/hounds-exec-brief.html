@@ -204,7 +204,9 @@ function drawReduction(b){
   const top=stages[0].v,end=stages[stages.length-1].v;
   wrap.innerHTML=svg+`<div style="text-align:center;margin-top:4px;font-size:13px"><b style="color:var(--accent)">${fmt(top)} CVEs → ${fmt(end)} apps</b> — <b>${pctDown(end,top)}% fewer things to track</b> at the app level. Those ${fmt(end)} apps span <b>${fmt(F.paths||0)} paths</b>.</div>`;
   const c=b.champion;
-  document.getElementById('champion').innerHTML=c?`<div class="callbox"><b>🏆 One fix, ${fmt(c.cve_count)} CVEs.</b> Patching <b>${esc(c.name)}</b> (plugin ${esc(String(c.plugin_id||''))}) clears <b>${fmt(c.cve_count)} CVEs</b> in a single action — on ${c.assets} asset${c.assets===1?'':'s'}. The biggest workload collapse per fix.</div>`:'';
+  document.getElementById('champion').innerHTML=!c?'':(c.line_items==null
+    ?`<div class="callbox"><b>🏆 One fix, ${fmt(c.cve_count)} CVEs.</b> Patching <b>${esc(c.name)}</b> (plugin ${esc(String(c.plugin_id||''))}) on ${c.assets} asset${c.assets===1?'':'s'}.</div>`
+    :`<div class="callbox"><b>🏆 One fix clears ${fmt(c.line_items)} CVE line-items.</b> Updating <b>${esc(c.fix||c.name)}</b>${c.platform?' ('+esc(c.platform)+')':''} on ${c.assets===1&&c.host?esc(c.host):fmt(c.assets)+' asset'+(c.assets===1?'':'s')} clears ${fmt(c.cve_count)} distinct CVEs from ${fmt(c.advisories||1)} advisor${(c.advisories||1)===1?'y':'ies'}${c.severity?' — '+esc(c.severity)+(c.vpr?', VPR up to '+esc(String(c.vpr)):''):''}.</div>`);
 }
 document.getElementById('tryLive').onclick=load;
 load();

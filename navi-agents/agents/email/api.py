@@ -973,10 +973,20 @@ def _sphinx_message(to):
                 f"fewer</b> things to track if you own at the app level.</p>")
     champ_html = ""
     if champ.get("cve_count"):
-        champ_html = (f"<div style='border-left:3px solid #a3b81a;background:#f7fbe0;padding:8px 12px;"
-                      f"border-radius:6px;margin:8px 0;font-size:13px'><b>🏆 One fix, {champ['cve_count']:,} CVEs</b> — "
-                      f"patch <b>{_esc(champ.get('name') or '')}</b> to clear {champ['cve_count']:,} CVEs on "
-                      f"{champ.get('assets', 0)} asset{'s' if champ.get('assets', 0) != 1 else ''}.</div>")
+        _n = champ.get("assets", 0)
+        _where = (champ.get("host") if _n == 1 and champ.get("host") else f"{_n:,} asset{'s' if _n != 1 else ''}")
+        if champ.get("line_items") is not None:      # build 533: a fix (all its advisories), by CVE line-items
+            _sev = (f" — {champ['severity']}" + (f", VPR up to {champ['vpr']}" if champ.get("vpr") else "")) if champ.get("severity") else ""
+            champ_html = (f"<div style='border-left:3px solid #a3b81a;background:#f7fbe0;padding:8px 12px;"
+                          f"border-radius:6px;margin:8px 0;font-size:13px'><b>🏆 One fix clears {champ['line_items']:,} CVE line-items</b> — "
+                          f"update <b>{_esc(champ.get('fix') or champ.get('name') or '')}</b>"
+                          f"{(' (' + _esc(champ['platform']) + ')') if champ.get('platform') else ''} on {_esc(str(_where))} to clear "
+                          f"{champ['cve_count']:,} distinct CVEs from {champ.get('advisories', 1):,} "
+                          f"advisor{'y' if champ.get('advisories', 1) == 1 else 'ies'}{_esc(_sev)}.</div>")
+        else:
+            champ_html = (f"<div style='border-left:3px solid #a3b81a;background:#f7fbe0;padding:8px 12px;"
+                          f"border-radius:6px;margin:8px 0;font-size:13px'><b>🏆 One fix, {champ['cve_count']:,} CVEs</b> — "
+                          f"patch <b>{_esc(champ.get('name') or '')}</b> on {_esc(str(_where))}.</div>")
     inner = (f"<p style='color:#64748b;margin:0 0 10px'>Ensemble Report · daily unknown-unknowns digest · {date}</p>"
              + kpis + "<h3 style='margin:14px 0 6px;font-size:14px'>Coverage &amp; blind spots</h3>" + cov + redu + champ_html
              + (f"<div style='margin:12px 0 4px'>{sev_svg}</div>" if sev_svg else "")
@@ -992,7 +1002,9 @@ def _sphinx_message(to):
         lines.append(f"Reduction: {funnel['cves']} CVEs -> {funnel.get('routes', 0)} apps "
                      f"({pct(funnel['cves'] - funnel.get('routes', 0), funnel['cves'])}% fewer).")
     if champ.get("cve_count"):
-        lines.append(f"Champion fix: {champ.get('name')} clears {champ['cve_count']} CVEs.")
+        lines.append(f"Champion fix: update {champ.get('fix') or champ.get('name')} on {champ.get('assets', 0)} asset(s) — "
+                     f"{champ['cve_count']} distinct CVEs from {champ.get('advisories', 1)} advisories"
+                     + (f", {champ['line_items']} CVE line-items." if champ.get("line_items") is not None else "."))
     lines.append(_SIGN)
     return {"to": to, "owner": "Ensemble Report", "subject": subject,
             "body_text": "\n".join(lines), "body_html": _html_wrap(subject, inner + _sign_html()),

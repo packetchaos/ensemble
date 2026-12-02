@@ -204,16 +204,15 @@ def compute(db_path=None):
             funnel = {"cves": int(x.get("cves") or 0), "findings": int(x.get("findings") or 0),
                       "plugins": int(x.get("plugins") or 0), "routes": int(x.get("routes") or 0),
                       "paths": int(sc("SELECT COUNT(*) FROM vuln_paths") or 0)}
-        cr = rows("WITH present AS (" + present + ") SELECT p.name nm, p.plugin_id pid,"
-                  "(length(p.cves)-length(replace(p.cves,'CVE-','')))/4 n,"
-                  + ("(SELECT assets FROM hx_plugin h WHERE h.plugin_id=p.plugin_id) a " if hx else
-                     "(SELECT COUNT(DISTINCT asset_uuid) FROM vulns v WHERE v.plugin_id=p.plugin_id) a ") +
-                  "FROM plugins p JOIN present ON present.plugin_id=p.plugin_id "
-                  "WHERE p.cves IS NOT NULL AND p.cves NOT IN ('','[]','None') ORDER BY n DESC LIMIT 1")
-        if cr:
-            x = cr[0]
-            champion = {"name": x.get("nm"), "plugin_id": x.get("pid"),
-                        "cve_count": int(x.get("n") or 0), "assets": int(x.get("a") or 0)}
+        # build 533: one patch, one entry (all of a product's advisories), ranked by CVE line-items
+        try:
+            from core import champion as _champion
+            champion = _champion.compute(db_path)
+        except db.QueryTimeout:
+            raise
+        except Exception as e:
+            _swallowed(e)
+            champion = None
     pq_vuln = pq_safe = 0
     for r in rows("SELECT signature_algorithm a, COUNT(*) c FROM certs GROUP BY signature_algorithm"):
         a = str(r.get("a") or "").lower(); n = int(r.get("c") or 0)
@@ -1076,8 +1075,17 @@ def scent_digest(db_path=None):
                       "%s cuts %s%% of crown-jewel paths" % (fix.get("label", ""), fix.get("exposure_cut_pct", 0)),
                       _P("attackpath", "secFix"), "crit"))
     if champ.get("plugin_id"):
-        nxt.append(nx("exproute", "Patch the champion plugin", champ.get("cve_count", 0), "CVEs in one fix",
-                      champ.get("name", ""), "/web/vuln.html?plugin=%s" % champ.get("plugin_id"), "warn"))
+        if champ.get("line_items") is not None:        # build 533: a fix, not a plugin
+            _n = champ.get("assets", 0)
+            nxt.append(nx("exproute", "Apply the champion fix", champ.get("line_items", 0), "CVE line-items in one fix",
+                          "update %s on %s — %s distinct CVEs, %s advisories" % (
+                              champ.get("name", ""), champ.get("host") if _n == 1 and champ.get("host") else
+                              "%s asset%s" % (format(_n, ","), "" if _n == 1 else "s"),
+                              format(champ.get("cve_count", 0), ","), champ.get("advisories", 1)),
+                          _P("exproute"), "warn"))
+        else:
+            nxt.append(nx("exproute", "Patch the champion plugin", champ.get("cve_count", 0), "CVEs in one fix",
+                          champ.get("name", ""), "/web/vuln.html?plugin=%s" % champ.get("plugin_id"), "warn"))
     if have["eol"] and eolp.get("product"):
         nxt.append(nx("eol", "Replace the biggest EOL product", eolp.get("assets", 0), "assets",
                       "%s — %s years past EOL" % (eolp.get("product", ""), eolp.get("years_past", "?")),
@@ -1099,7 +1107,8 @@ def scent_digest(db_path=None):
     fun = mp.get("funnel") or {}
     reduction = {k: fun.get(k) for k in ("cves", "findings", "plugins", "routes", "paths")} if fun else {}
     if reduction:
-        reduction["champion"] = {k: champ.get(k) for k in ("plugin_id", "name", "cve_count", "assets")} if champ else None
+        reduction["champion"] = {k: champ.get(k) for k in ("plugin_id", "name", "cve_count", "assets", "fix", "platform",
+                                                           "line_items", "advisories", "severity", "vpr", "host")} if champ else None
 
     # ---- the story sentence (every number links to its owner)
     story = []

@@ -232,8 +232,20 @@ function drawFunnel(){
   wrap.innerHTML=svg+'<div style="text-align:center;margin-top:4px;font-size:13px"><b style="color:var(--accent)">'+_fmt(top)+' CVEs → '+_fmt(end)+' apps</b> — <b>'+cut+'% fewer things to track</b> if you own at the app level. Those '+_fmt(end)+' apps span <b>'+_fmt(F.paths||0)+' paths</b>.</div>';
 }
 function drawChampion(){ const c=DATA.champion, el=document.getElementById('champion'); if(!c){ el.innerHTML=''; return; }
-  el.innerHTML='<div class="callbox" style="border-left:3px solid var(--accent);background:rgba(214,248,76,.06)"><b>🏆 One fix, '+_fmt(c.cve_count)+' CVEs</b>'
-    +'<p class="sub" style="margin:4px 0 0">Patching <b>'+esc(c.name)+'</b> <span class="mono">(plugin '+esc(String(c.plugin_id))+')</span> clears <b>'+_fmt(c.cve_count)+' CVEs</b> in a single action — on just '+c.assets+' asset'+(c.assets===1?'':'s')+'. Not the riskiest finding, but the biggest <b>workload collapse per fix</b>.</p></div>';
+  /* build 533: the champion is a FIX (every advisory one patch clears), ranked by CVE line-items —
+     the funnel's top-stage unit. A snapshot from before 533 has no line_items: say so, don't guess. */
+  if(c.line_items==null){
+    el.innerHTML='<div class="callbox" style="border-left:3px solid var(--line)"><b>🏆 One fix</b><p class="sub" style="margin:4px 0 0">This snapshot predates the fix grouping (build 533) — <b>▶ Run</b> again to see which single patch clears the most CVE line-items.</p></div>'; return; }
+  const where=c.assets===1?(c.host?'<b>'+esc(c.host)+'</b>':'1 asset'):'<b>'+_fmt(c.assets)+' assets</b>';
+  const sev=c.severity?'<span class="chip" style="margin-left:6px">'+esc(c.severity.charAt(0).toUpperCase()+c.severity.slice(1))+(c.vpr?' · VPR up to '+esc(String(c.vpr)):'')+'</span>':'';
+  const adv=(c.plugins||[]).map(p=>'<li><span class="mono">'+esc(String(p.plugin_id))+'</span> '+esc(p.name)+' — '+_fmt(p.cves)+' CVEs'+(p.severity?' · '+esc(p.severity):'')+'</li>').join('');
+  el.innerHTML='<div class="callbox" style="border-left:3px solid var(--accent);background:rgba(214,248,76,.06)"><b>🏆 One fix clears '+_fmt(c.line_items)+' CVE line-items</b>'+sev
+    +'<p class="sub" style="margin:4px 0 0">Updating <b>'+esc(c.fix||c.name)+'</b>'+(c.platform?' ('+esc(c.platform)+')':'')+' on '+where
+    +' clears <b>'+_fmt(c.cve_count)+' distinct CVE'+(c.cve_count===1?'':'s')+'</b> from <b>'+_fmt(c.advisories||1)+' advisor'+((c.advisories||1)===1?'y':'ies')+'</b>'
+    +(c.assets>1?' — '+_fmt(c.line_items)+' CVE line-items across those assets, the same unit as the funnel above':'')
+    +'. Grouped by product: one patch to the current version closes every advisory listed.</p>'
+    +(adv?'<details style="margin-top:6px"><summary class="sub" style="cursor:pointer">'+_fmt(c.advisories||0)+' advisor'+((c.advisories||0)===1?'y':'ies')+(c.advisories>(c.plugins||[]).length?' (largest '+(c.plugins||[]).length+' shown)':'')+'</summary><ul class="sub" style="margin:4px 0 0;padding-left:18px">'+adv+'</ul></details>':'')
+    +'</div>';
 }
 function drawLinkKpi(){ const k=DATA.kpi||{};
   document.getElementById('linkKpi').innerHTML=

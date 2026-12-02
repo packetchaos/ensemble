@@ -573,6 +573,8 @@ def build():
               (U, "45433", "Memory Information (via DMI)", "Total memory : 8192 MB", "2026-06-15T00:00:00Z"))
 
     # ---- plugins table (per-plugin CVE lists) — reduction funnel + champion.
+    INFO_PLUGINS = ("19506", "10863", "94761", "110723", "104410", "70657", "54615", "35716", "277654",
+                    "168149", "10267", "10107", "277652", "277650", "277653", "10859", "45433", "11936")
     # Runs LAST so it covers every plugin actually present in vulns. One Chrome-style
     # plugin (319296) carries the most CVEs = the workload-reduction champion.
     c.execute("CREATE TABLE plugins (plugin_id TEXT, name TEXT, cves TEXT, severity INTEGER);")
@@ -582,11 +584,17 @@ def build():
         return "[" + ",".join("'CVE-%d-%04d'" % (yr, 1000 + j) for j in range(n)) + "]"
     _pids = set(r[0] for r in c.execute("SELECT DISTINCT plugin_id FROM vulns"))
     _pids |= {"145533", "180006", "161440", "19506", "99001", "99002", "99003", "99004"}
-    _names = {"319296": "Google Chrome < 149.0.7827.53 Multiple Vulnerabilities"}
+    _names = {r[0]: r[1] for r in c.execute(
+        "SELECT plugin_id, MAX(plugin_name) FROM vulns WHERE plugin_name IS NOT NULL GROUP BY plugin_id")}
+    _names["319296"] = "Google Chrome < 149.0.7827.53 Multiple Vulnerabilities"
     for pid in sorted(_pids):
         n = 90 if pid == "319296" else _rnd.choice([2, 3, 4, 6, 8, 12, 20])
         sev = 3 if pid == "319296" else _rnd.choice([0, 1, 2, 2, 3, 3, 4, 2, 1])  # 0=info … 4=critical
         c.execute("INSERT INTO plugins VALUES (?,?,?,?)", (pid, _names.get(pid, "Plugin " + pid), _cvelist(n), sev))
+    # build 533: informational plugins (scan info, detections, inventories) carry no CVEs — as in
+    # real navi.db — and are severity info, so the champion fix is a real fix, not scan metadata
+    c.execute("UPDATE plugins SET cves = '[]', severity = 0 WHERE plugin_id IN (%s)"
+              % ",".join("'%s'" % x for x in INFO_PLUGINS))
 
     if SAMPLE_ASSETS:
         final_n = scale_up(c, SAMPLE_ASSETS)
