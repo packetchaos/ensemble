@@ -79,6 +79,7 @@ AGENT_EXCLUDED = {
     "compliance_asset": "Audit-Vuln Link is a per-asset tag whose topic a human picks in the deep-dive",
     "ex_paths": "explorer: tags a path a human searched for, with a free-text value",
     "ex_routes": "explorer: tags a route a human searched for, with a free-text value",
+    "recast": "creates Tenable Recast / Accept rules, not tags — each needs a human's justification and expiry",
 }
 
 # Per-agent defaults. Agents that need human input before they can tag anything are OFF

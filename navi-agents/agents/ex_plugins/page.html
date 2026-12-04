@@ -33,7 +33,7 @@ async function go(off){ off=off||0;
   if(!o.ok){ flash('flash','✗ '+esc(o.error||'failed'),'crit'); return; }
   flashClear('flash'); const res=o.result||{}; const rows=res.rows||[];
   document.getElementById('count').textContent=rows.length+' shown';
-  document.querySelector('#tbl tbody').innerHTML=rows.length?rows.map(r=>`<tr><td><a class=\"plink\" href=\"/web/vuln.html?plugin=${encodeURIComponent(r.plugin_id)}\">${esc(String(r.plugin_id))}</a></td><td title=\"${esc(r.name||'')}\">${esc(r.name||'')}</td><td title=\"${esc(r.family||'')}\">${esc(r.family||'')}</td><td>${esc(String(r.assets))}${r.assets?'<br>'+c2Link('remediate',{plugin_id:r.plugin_id,source:'Plugin Explorer'},'🛠 Fix'):''}</td></tr>`).join(''):'<tr><td colspan="4" class="sub">No matches.</td></tr>';
+  document.querySelector('#tbl tbody').innerHTML=rows.length?rows.map(r=>`<tr><td><a class=\"plink\" href=\"/web/vuln.html?plugin=${encodeURIComponent(r.plugin_id)}\">${esc(String(r.plugin_id))}</a></td><td title=\"${esc(r.name||'')}\">${esc(r.name||'')}</td><td title=\"${esc(r.family||'')}\">${esc(r.family||'')}</td><td>${esc(String(r.assets))}${r.assets?'<br>'+findingActions({plugin_id:r.plugin_id,source:'Plugin Explorer'},'🛠 Fix'):''}</td></tr>`).join(''):'<tr><td colspan="4" class="sub">No matches.</td></tr>';
   const pg=document.getElementById('pager'); const page=res.page||1;
   pg.innerHTML='<button class="btn ghost sm" '+(off<=0?'disabled':'')+' id="pp">◀ Prev</button><span class="chip">page '+page+' · rows '+(rows.length?off+1:0)+'–'+(off+rows.length)+'</span><button class="btn ghost sm" '+(res.has_next?'':'disabled')+' id="pn">Next ▶</button>';
   const pp=document.getElementById('pp'); if(pp)pp.onclick=()=>go(Math.max(0,off-PAGE));

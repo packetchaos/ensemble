@@ -17,6 +17,7 @@ hounds.config.json.tmp
 
 # Exposure Routes snapshot + owner-directory cache (owner names/emails — never commit)
 data/cache/
+data/recast/
 
 # navi.db (the Tenable cache) never belongs in git; FUSE leftovers from the mounted folder
 navi.db

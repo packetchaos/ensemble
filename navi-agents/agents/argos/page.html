@@ -383,7 +383,7 @@ function render(d){
     return `<tr><td><span class="pill" style="padding:1px 8px;color:${c};border-color:${c}66">${esc(v.severity||'—')}</span></td>
       <td class="mono">${pid?`<a class="mono" style="cursor:pointer;text-decoration:underline;color:var(--accent)" data-pout="${esc(pid)}" data-pname="${esc(v.plugin_name||'')}" title="View this plugin's stored output on this asset (from navi.db — HTML output is rendered)">${esc(pid)}</a>`:'—'}</td>
       <td title="${esc(v.plugin_name||'')}">${pid?`<a style="cursor:pointer;color:var(--ink)" data-pout="${esc(pid)}" data-pname="${esc(v.plugin_name||'')}">${esc(v.plugin_name||'—')}</a>`:esc(v.plugin_name||'—')}</td><td class="mono">${v.vpr!=null&&v.vpr!==''?esc(v.vpr):'—'}</td>
-      <td class="sub">${esc(v.family||'—')}${pid&&a.ip_address?'<br>'+c2Link('remediate',{plugin_id:pid,targets:[{ip:a.ip_address,uuid:a.uuid||a.asset_uuid||'',hostname:a.hostname||''}],source:'Asset Dossier'},'🛠 Remediate'):''}</td></tr>`;
+      <td class="sub">${esc(v.family||'—')}${pid&&a.ip_address?'<br>'+findingActions({plugin_id:pid,targets:[{ip:a.ip_address,uuid:a.uuid||a.asset_uuid||'',hostname:a.hostname||''}],source:'Asset Dossier'},'🛠 Remediate'):''}</td></tr>`;
   }, {cols:5, empty:'<tr><td colspan="5" class="sub">No findings.</td></tr>'});
   const tbl=d.tables||{};
   // when a table isn't in navi.db yet, name the exact command that builds it

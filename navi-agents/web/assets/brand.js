@@ -167,6 +167,15 @@ window.BRAND = {
    "hero": false,
    "img": "/static/icons/acr.png"
   },
+  "recast": {
+   "name": "Recast & Accept",
+   "codename": "",
+   "mission": "Ownership & SLA",
+   "icon": "🎚️",
+   "kind": "specialist",
+   "hero": false,
+   "img": "/static/icons/recast.png"
+  },
   "email": {
    "name": "Notify & Report",
    "codename": "",

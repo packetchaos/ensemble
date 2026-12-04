@@ -207,7 +207,7 @@ function renderIssues(){
   const rows=M.cert_issue_matrix||[], tot=Math.max(1,...rows.map(r=>r.asset_count||0));
   document.getElementById('issCount').textContent=`(${N(rows.length)})`; setNavCount('secIssues', N(rows.length));
   hPaginate('issTbl', rows, r=>`<tr><td><input type="checkbox" class="isel" data-p="${esc(String(r.plugin_id))}"${_isel.has(String(r.plugin_id))?' checked':''}></td>`+
-      `<td><a class="plink" href="/web/vuln.html?plugin=${encodeURIComponent(r.plugin_id)}">${esc(r.plugin_name)}</a></td><td class="mono">${esc(String(r.plugin_id))}</td><td><b>${N(r.asset_count)}</b></td>`+
+      `<td><a class="plink" href="/web/vuln.html?plugin=${encodeURIComponent(r.plugin_id)}">${esc(r.plugin_name)}</a></td><td class="mono">${esc(String(r.plugin_id))} ${recastLink({plugin_id:r.plugin_id,plugin_name:r.plugin_name||'',source:'Certificates'},'⚖')}</td><td><b>${N(r.asset_count)}</b></td>`+
       `<td><div style="height:8px;border-radius:4px;background:var(--accent);width:${Math.max(3,100*(r.asset_count||0)/tot).toFixed(0)}%;max-width:220px"></div></td></tr>`,
     {cols:5, empty:'<tr><td colspan="5" class="sub">No certificate-issue plugins found '+esc(inDb())+'.</td></tr>',
      wire:tb=>tb.querySelectorAll('input.isel').forEach(x=>x.onchange=()=>{ if(x.checked)_isel.add(x.dataset.p); else _isel.delete(x.dataset.p); iSync(); })});

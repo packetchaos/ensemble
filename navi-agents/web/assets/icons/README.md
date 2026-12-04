@@ -5,6 +5,10 @@ purple line glyph). `core/brand.ICON_IMG` lists which ids have a tile; `brand.js
 `BRAND.roster[id].img`, and `brandIconHtml(id)` in `console.js` renders it (sidebar, home grid, intro
 panel, Meet). Page headers reference `/static/icons/<id>.png` directly, and the one-pagers embed it.
 
+`recast.png` (Recast & Accept, build 534) was drawn to match the sheet: three mixer faders (severity
+moved) with the yellow check badge (risk accepted), in the same tile, border, glow and lavender → purple
+gradient.
+
 Specialists without a tile (the Explorer tabs, Tools and Logs, MCP Routing Reference) keep their emoji.
 "Run the Ensemble" keeps the navi Ensemble mark (`/static/brand-mark.png`).
 

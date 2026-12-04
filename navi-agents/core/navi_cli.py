@@ -1597,3 +1597,270 @@ def scan_launch_gate_reason() -> str:
     if not navi_available():
         return "scan launch is enabled, but the navi CLI was not found — set NAVI_BIN to its full path"
     return ""
+
+
+# =========================================================================== #
+#  Recast & Accept rules — `navi action recast create|update`, `navi action delete
+#  recast`. ONE choke point (like acr / push): every rule write from any agent comes
+#  through recast_create / recast_update / recast_delete, so each is gated by
+#  allow_writes() (the caller also checks confirmed(p)), validated by core.recast
+#  before navi sees it, and written to the Tagging log (op "recast") with its
+#  justification as the business case. navi saves the new/changed rule into the
+#  navi.db it runs beside (_navi_cwd), so the pages see it without a re-sync.
+#  The filter always travels as a 0600 json FILE (--filter_json <path>) — a route can
+#  carry hundreds of plugin ids, far past a comfortable argv.
+# =========================================================================== #
+_RULE_ID_RE = re.compile(r"Rule ID:\s*([0-9a-fA-F-]{36})")
+_RECAST_FAIL = ("I can't send this rule", "did not return a new rule", "did not confirm",
+                "couldn't find a Recast rule", "is not a valid Recast rule ID", "couldn't read your --filter_json",
+                "needs exactly one 'and' or 'or'", "is in the past", "must be a date", "Aborted",
+                "You do not have access", "couldn't reach Tenable")
+
+
+def _recast_dir():
+    d = os.path.join(_REPO_ROOT, "data", "recast")
+    os.makedirs(d, mode=0o700, exist_ok=True)
+    return d
+
+
+def _recast_run(cmd, timeout=None) -> dict:
+    pretty = " ".join(shlex.quote(c) for c in cmd)
+    too_big = arg_too_big(*cmd)
+    if too_big:
+        return {"ok": False, "refused": True, "message": "not sent — " + too_big, "cmd": pretty}
+    try:
+        p = subprocess.run(cmd, capture_output=True, text=True, cwd=_navi_cwd(),
+                           timeout=timeout or int(os.environ.get("NAVI_TAG_TIMEOUT", "900")))
+    except subprocess.TimeoutExpired:
+        return {"ok": False, "timed_out": True, "cmd": pretty,
+                "message": "navi timed out talking to Tenable VM — check the rule in Recast & Accept "
+                           "(↻ Sync rules) before sending it again"}
+    except Exception as e:                                   # pragma: no cover
+        return {"ok": False, "message": str(e), "cmd": pretty}
+    out = (p.stdout or "") + ("\n" + p.stderr if p.stderr else "")
+    bad = next((m for m in _RECAST_FAIL if m in out), "")
+    m = _RULE_ID_RE.search(p.stdout or "")
+    res = {"ok": p.returncode == 0 and not bad, "returncode": p.returncode, "cmd": pretty,
+           "stdout": (p.stdout or "")[-3000:], "stderr": (p.stderr or "")[-1500:],
+           "rule_id": m.group(1) if m else None}
+    if not res["ok"]:
+        lines = [ln.strip(" -") for ln in out.splitlines() if ln.strip()]
+        res["message"] = "navi refused the rule: " + ("; ".join(
+            ln for ln in lines if any(k in ln for k in ("need", "only", "can't", "must", "not", "past", "invalid")))
+            or (lines[-1] if lines else "no output"))[:600]
+    else:
+        res["message"] = _navi_summary(p.stdout, p.stderr)
+    return res
+
+
+def _recast_log(agent, op, spec, res, rule_id=None, before=None, context=None):
+    """EVERY rule action ends here: one Tagging log row (op "recast") and one Recast log row
+    (core/recastlog.py — append-only, with the rule as it was before an update / delete)."""
+    job = {}
+    try:
+        from core import tagq
+        act = (spec or {}).get("action") or op
+        name = (spec or {}).get("rule_name") or rule_id or ""
+        job = tagq.record({"op": "recast", "agent": agent or "recast", "category": "Recast rule",
+                           "value": f"{act}: {name}"[:200],
+                           "selector": f"recast {op}" + (f" {rule_id}" if rule_id else ""),
+                           "detail": "; ".join(__import__("core.recast", fromlist=["x"]).describe_filter(
+                               (spec or {}).get("filter") or {}))[:600],
+                           "business_case": (spec or {}).get("comment") or (spec or {}).get("disabled_reason") or ""},
+                          res) or {}
+    except Exception as _e:
+        _swallowed(_e)
+    try:
+        from core import recastlog
+        res["recast_log"] = recastlog.record(op, agent, spec, res, rule_id=rule_id, before=before,
+                                             context=context, tag_job=(job or {}).get("id"))
+    except Exception as _e:
+        _swallowed(_e)
+
+
+def _drop_recast_cache():
+    import sys as _sys
+    m = _sys.modules.get("core.launcher")
+    if m is not None:
+        for a in ("recast", "exproute"):
+            try:
+                m._invalidate(a)
+            except Exception as _e:
+                _swallowed(_e)
+
+
+def _with_filter_file(flt, fn):
+    import json as _j
+    import tempfile
+    from core.security import private_open
+    fd, fp = tempfile.mkstemp(prefix="filter-", suffix=".json", dir=_recast_dir())
+    os.close(fd)
+    try:
+        with private_open(fp, "w", encoding="utf-8") as f:
+            _j.dump(flt, f)
+        return fn(fp)
+    finally:
+        try:
+            os.unlink(fp)
+        except OSError:
+            pass
+
+
+def recast_create(spec: dict, agent: str = "recast", context: dict | None = None,
+                  problems: list | None = None) -> dict:
+    """Create a Recast / Accept rule. spec: rule_name, description, resource_type, action,
+    severity, original_severity, compliance_result, comment, false_positive, expires_at, filter.
+    problems: what the caller already found wrong (a route not in navi.db…) — the action is then
+    refused here, so a refusal is logged like every other outcome. context: {target, coverage}."""
+    spec = dict(spec or {})
+    res = _recast_create(spec, agent, problems)
+    _recast_log(agent, "create", spec, res, res.get("rule_id"), context=context)
+    if not res.get("refused") and not res.get("blocked"):
+        _drop_recast_cache()
+    return res
+
+
+def _recast_create(spec, agent, problems=None) -> dict:
+    from core import recast as rc
+    problems = list(problems or []) or rc.validate(spec)
+    if problems:
+        return {"ok": False, "refused": True, "message": "not sent — " + "; ".join(problems), "problems": problems}
+    if not allow_writes() or not navi_available():
+        return {"ok": False, "blocked": True, "message": write_gate_reason() or "writes disabled"}
+    exp, _ = rc.norm_expires(spec.get("expires_at"))
+    act = spec["action"].upper()
+
+    def go(fp):
+        cmd = [(_resolve_navi() or NAVI_BIN), "action", "recast", "create",
+               "--resource_type", (spec.get("resource_type") or "HOST").upper(), "--action", act,
+               "--description", (spec.get("description") or f"Created by navi Ensemble ({agent})")[:500],
+               "--filter_json", fp]
+        if spec.get("rule_name"):
+            cmd += ["--name", str(spec["rule_name"])[:200]]
+        if act == "RECAST":
+            cmd += ["--severity", spec["severity"].upper()]
+        if spec.get("original_severity") and act in rc.VULN_ACTIONS:
+            cmd += ["--original_severity", spec["original_severity"].upper()]
+        if act == "CHANGE_RESULT":
+            cmd += ["--compliance_result", spec["compliance_result"].upper()]
+        if spec.get("comment"):
+            cmd += ["--comment", str(spec["comment"])[:1000]]
+        if spec.get("false_positive") is not None:
+            cmd += ["--false_positive", "true" if spec["false_positive"] else "false"]
+        if exp:
+            cmd += ["--expires_at", exp]
+        return _recast_run(cmd)
+    return _with_filter_file(spec["filter"], go)
+
+
+def _update_op(ch) -> str:
+    if ch.get("disable"):
+        return "disable"
+    if ch.get("enable"):
+        return "enable"
+    if (ch.get("expires_at") or ch.get("no_expiration")) and not any(
+            ch.get(k) for k in ("severity", "filter", "comment", "rule_name_changed")):
+        return "expiry"
+    return "update"
+
+
+def recast_update(rule_id: str, changes: dict, agent: str = "recast", context: dict | None = None) -> dict:
+    """Change a rule — only what `changes` names: enable / disable (+ disabled_reason),
+    expires_at / no_expiration, comment, rule_name, severity (RECAST), filter (replaces it).
+    The rule as navi.db had it before the change goes into the Recast log."""
+    from core import recast as rc
+    ch = dict(changes or {})
+    before = rc.get_rule(rule_id) if rc.valid_rule_id(rule_id) else None
+    spec = {"action": (before or {}).get("action") or "update",
+            "rule_name": ch.get("rule_name") or (before or {}).get("rule_name") or rule_id,
+            "resource_type": (before or {}).get("resource_type"),
+            "severity": ch.get("severity") or (before or {}).get("severity"),
+            "comment": ch.get("comment"), "disabled_reason": ch.get("disabled_reason"),
+            "expires_at": ch.get("expires_at"), "no_expiration": ch.get("no_expiration"),
+            "filter": ch.get("filter") or (before or {}).get("filter")}
+    res = _recast_update(rule_id, ch)
+    _recast_log(agent, _update_op(ch), spec, res, rule_id, before=before, context=context)
+    if not res.get("refused") and not res.get("blocked"):
+        _drop_recast_cache()
+    return res
+
+
+def _recast_update(rule_id, ch) -> dict:
+    from core import recast as rc
+    if not rc.valid_rule_id(rule_id):
+        return {"ok": False, "refused": True, "message": "not a valid rule id"}
+    if ch.get("enable") and ch.get("disable"):
+        return {"ok": False, "refused": True, "message": "enable or disable, not both"}
+    if ch.get("expires_at"):
+        _, err = rc.norm_expires(ch["expires_at"])
+        if err:
+            return {"ok": False, "refused": True, "message": "not sent — " + err}
+    if ch.get("severity") and ch["severity"].upper() not in rc.SEVERITIES:
+        return {"ok": False, "refused": True, "message": "severity must be NONE, LOW, MEDIUM, HIGH or CRITICAL"}
+    if not allow_writes() or not navi_available():
+        return {"ok": False, "blocked": True, "message": write_gate_reason() or "writes disabled"}
+
+    def go(fp):
+        cmd = [(_resolve_navi() or NAVI_BIN), "action", "recast", "update", str(rule_id)]
+        if ch.get("rule_name"):
+            cmd += ["--name", str(ch["rule_name"])[:200]]
+        if ch.get("comment") is not None and ch.get("comment") != "":
+            cmd += ["--comment", str(ch["comment"])[:1000]]
+        if ch.get("severity"):
+            cmd += ["--severity", ch["severity"].upper()]
+        if ch.get("expires_at"):
+            cmd += ["--expires_at", rc.norm_expires(ch["expires_at"])[0]]
+        if ch.get("no_expiration"):
+            cmd += ["-no_expiration"]
+        if ch.get("disable"):
+            cmd += ["-disable"] + (["--disabled_reason", str(ch["disabled_reason"])[:500]]
+                                   if ch.get("disabled_reason") else [])
+        if ch.get("enable"):
+            cmd += ["-enable"]
+        if fp:
+            cmd += ["--filter_json", fp]
+        # the rule name alone isn't a change (it's carried so the log can name the rule)
+        if len(cmd) == 5 or (len(cmd) == 7 and cmd[5] == "--name"):
+            return {"ok": False, "refused": True, "message": "nothing to change"}
+        return _recast_run(cmd)
+    return _with_filter_file(ch["filter"], go) if ch.get("filter") else go(None)
+
+
+def recast_delete(rule_id: str, agent: str = "recast", rule_name: str = "", context: dict | None = None) -> dict:
+    """Delete a rule (irreversible in Tenable — the caller's confirm names it first). The whole
+    rule as navi.db had it is kept in the Recast log, so it can be re-created from there."""
+    from core import recast as rc
+    before = rc.get_rule(rule_id) if rc.valid_rule_id(rule_id) else None
+    spec = {"action": (before or {}).get("action") or "DELETE",
+            "rule_name": rule_name or (before or {}).get("rule_name") or rule_id,
+            "resource_type": (before or {}).get("resource_type"), "severity": (before or {}).get("severity"),
+            "comment": (before or {}).get("comment"), "filter": (before or {}).get("filter")}
+    if not rc.valid_rule_id(rule_id):
+        res = {"ok": False, "refused": True, "message": "not a valid rule id"}
+    elif not allow_writes() or not navi_available():
+        res = {"ok": False, "blocked": True, "message": write_gate_reason() or "writes disabled"}
+    else:
+        res = _recast_run([(_resolve_navi() or NAVI_BIN), "action", "delete", "recast", str(rule_id), "--yes"])
+        if res.get("ok") and "was deleted" not in (res.get("stdout") or ""):
+            res["ok"] = False
+            res["message"] = "navi did not confirm the delete — ↻ Sync rules and check"
+    _recast_log(agent, "delete", spec, res, rule_id, before=before, context=context)
+    if not res.get("refused") and not res.get("blocked"):
+        _drop_recast_cache()
+    return res
+
+
+def recast_sync(agent: str = "recast") -> dict:
+    """Background `navi config update recast` — pulls every rule into navi.db (read-sync,
+    not a tenant write, so not write-gated). Logged as op "sync" (result started / failed)."""
+    r = update_async(("recast",))
+    res = {"ok": bool(r.get("ok")), "started": bool(r.get("ok")),
+           "message": "navi config update recast started in the background" if r.get("ok")
+           else (r.get("message") or "navi not found"), "cmd": "navi config update recast"}
+    try:
+        from core import recastlog
+        recastlog.record("sync", agent, {}, res)
+    except Exception as _e:
+        _swallowed(_e)
+    return {**r, "recast_log": res}
+

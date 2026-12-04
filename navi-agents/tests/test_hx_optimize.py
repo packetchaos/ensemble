@@ -105,13 +105,14 @@ KEYS = {"ok", "db_path", "indexes", "missing", "skipped", "est_bytes", "est_s", 
 check(s["ok"] and KEYS <= set(s), "status() has every key the card reads (missing: %s)" % (KEYS - set(s)))
 check([i["name"] for i in s["indexes"]] == ["hx_v_plugin", "hx_v_asset", "hx_tags_asset", "hx_tags_kv",
                                             "hx_comp_asset", "hx_certs_asset", "hx_sw_asset",
-                                            "hx_assets_ip", "hx_assets_host"],
-      "nine hx_ indexes, vulns first (assets ip/hostname since build 455)")
+                                            "hx_assets_ip", "hx_assets_host", "hx_v_mod"],
+      "ten hx_ indexes, vulns first (assets ip/hostname since build 455, the partial recast index since 534)")
 check(s["missing"] == ["hx_v_plugin", "hx_v_asset", "hx_tags_asset", "hx_tags_kv", "hx_comp_asset",
                       "hx_assets_ip", "hx_assets_host"],
       "missing = the seven whose tables exist (got %r)" % s["missing"])
-check({x["name"] for x in s["skipped"]} == {"hx_certs_asset", "hx_sw_asset"}
-      and all("no " in x["reason"] for x in s["skipped"]), "no certs / software table → skipped with a reason")
+check({x["name"] for x in s["skipped"]} == {"hx_certs_asset", "hx_sw_asset", "hx_v_mod"}
+      and all(("no " in x["reason"]) or (x["name"] == "hx_v_mod" and "column" in x["reason"]) for x in s["skipped"]),
+      "no certs / software table → skipped with a reason (and hx_v_mod: vulns has no recast columns)")
 v = next(i for i in s["indexes"] if i["name"] == "hx_v_plugin")
 check(v["rows"] == 30000 and v["est_bytes"] == int(30000 * 66.0) and v["est_s"][0] == round(30000 / 600000, 1),
       "vulns estimate from MAX(rowid): 66 B/row (with severity), rows ÷ 600k/s (got %r)" % {k: v[k] for k in ("rows", "est_bytes", "est_s")})
@@ -126,7 +127,7 @@ c.close()
 # ---- build ---------------------------------------------------------------------------------------
 lines = []
 r = hx.optimize(DB, emit=lines.append)
-check(r["ok"] and [b["name"] for b in r["built"]] == s["missing"] and r["skipped"] == ["hx_certs_asset", "hx_sw_asset"],
+check(r["ok"] and [b["name"] for b in r["built"]] == s["missing"] and r["skipped"] == ["hx_certs_asset", "hx_sw_asset", "hx_v_mod"],
       "optimize builds the seven applicable indexes and skips the two missing tables")
 check(any(ln.startswith("▶ CREATE INDEX hx_v_plugin") for ln in lines) and any("ANALYZE" in ln for ln in lines),
       "progress lines per index + ANALYZE")
@@ -184,7 +185,7 @@ check(rb["applied"] == 0 and rb.get("skipped") and stat1(bare) == {}, "reapply o
 old = os.path.join(TMP, "old.db")
 make_db(old, n=500, state=False, certs=True, software=True)
 so = hx.status(old)
-check({x["name"] for x in so["skipped"]} == {"hx_v_plugin", "hx_v_asset"}
+check({x["name"] for x in so["skipped"]} == {"hx_v_plugin", "hx_v_asset", "hx_v_mod"}
       and all("column" in x["reason"] for x in so["skipped"]), "vulns without state → both vulns indexes skipped")
 ro = hx.optimize(old)
 check(ro["ok"] and {b["name"] for b in ro["built"]} == {"hx_tags_asset", "hx_tags_kv", "hx_comp_asset",
@@ -193,7 +194,7 @@ check(ro["ok"] and {b["name"] for b in ro["built"]} == {"hx_tags_asset", "hx_tag
 empty = os.path.join(TMP, "empty.db")
 sqlite3.connect(empty).execute("CREATE TABLE x (a)").connection.close()
 se = hx.status(empty)
-check(se["ok"] and se["missing"] == [] and len(se["skipped"]) == 9 and not se["optimized"],
+check(se["ok"] and se["missing"] == [] and len(se["skipped"]) == 10 and not se["optimized"],
       "a navi.db with none of the tables: everything skipped, nothing to do")
 check(not hx.status(os.path.join(TMP, "nope.db"))["ok"], "missing file → ok False")
 

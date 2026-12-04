@@ -368,7 +368,7 @@ function patchLink(x){
   const pid=String(x.fix||'').startsWith('plugin:')?String(x.fix).slice(7):'';
   if(!pid||!/^\d{1,7}$/.test(pid)) return '';
   const targets=(x.c2_targets||[]).slice(0,256);   // built on the server from the map's hosts (build 464)
-  return c2Link('remediate',{plugin_id:pid,targets,source:'Attack Paths'},'🛠 Patch'+(targets.length?' '+N(targets.length)+' host'+(targets.length===1?'':'s'):'')+' via C2');
+  return findingActions({plugin_id:pid,targets,source:'Attack Paths'},'🛠 Patch'+(targets.length?' '+N(targets.length)+' host'+(targets.length===1?'':'s'):'')+' via C2');
 }
 function typeCell(x){ const l=patchLink(x); return l?l:esc(x.type); }
 function renderFix(){

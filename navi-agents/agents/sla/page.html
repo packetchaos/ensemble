@@ -401,7 +401,7 @@ function renderPlugins(){
   ch.querySelectorAll('button').forEach(b=>b.onclick=()=>{ SEVF=b.dataset.s||null; renderMetrics(); renderPlugins(); });
   const rows=(m.worst_plugins||[]).filter(p=>!SEVF||p.severity===SEVF).slice(0,15);
   box.innerHTML=rows.length?('<div style="overflow-x:auto"><table id="wpTbl"><thead><tr><th>Plugin</th><th>Severity</th><th>Past SLA</th><th>Assets</th><th>Open</th><th>Max days over</th></tr></thead><tbody>'
-    +rows.map(p=>`<tr><td title="${esc(p.plugin_name||'')}"><span class="mono">${esc(p.plugin_id)}</span> ${esc(short(p.plugin_name||'',40))} ${c2Link('remediate',{plugin_id:p.plugin_id,source:'SLA'},'🛠')}</td><td><span style="color:${SEVC[p.severity]};font-weight:700">●</span> ${SEVL[p.severity]||esc(p.severity)}</td><td class="mono">${N(p.breached)}</td><td class="mono">${N(p.assets)}</td><td class="mono">${N(p.open)}</td><td class="mono">${d1(p.max_over)}</td></tr>`).join('')+'</tbody></table></div>'
+    +rows.map(p=>`<tr><td title="${esc(p.plugin_name||'')}"><span class="mono">${esc(p.plugin_id)}</span> ${esc(short(p.plugin_name||'',40))} ${findingActions({plugin_id:p.plugin_id,source:'SLA'},'🛠')}</td><td><span style="color:${SEVC[p.severity]};font-weight:700">●</span> ${SEVL[p.severity]||esc(p.severity)}</td><td class="mono">${N(p.breached)}</td><td class="mono">${N(p.assets)}</td><td class="mono">${N(p.open)}</td><td class="mono">${d1(p.max_over)}</td></tr>`).join('')+'</tbody></table></div>'
     +'<p class="sub" style="font-size:11.5px;margin:4px 0 0">Top 15'+(SEVF?' '+SEVL[SEVF].toLowerCase():'')+' plugins by open findings past SLA · '+N(m.plugins_breached)+' plugins have at least one.</p>')
     :`<p class="sub">No ${SEVF?SEVL[SEVF].toLowerCase()+' ':''}plugins with open breaches.</p>`;
 }

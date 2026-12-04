@@ -50,6 +50,11 @@ INDEXES = [
     # Argos / C2 resolve a host by IP or hostname: without these, that lookup scans assets
     ("hx_assets_ip", "assets", ("ip_address",), 40.0),
     ("hx_assets_host", "assets", ("hostname",), 50.0),
+    # Recast / Accept state per finding (navi records it from the export): a PARTIAL index over
+    # only the recast / accepted rows, so core/recast.decisions() reads them without a vulns scan
+    ("hx_v_mod", "vulns", ("severity_modification_type", "plugin_id", "asset_uuid", "state", "severity",
+                            "recast_rule_uuid"), 2.0,
+     "severity_modification_type IN ('RECASTED','ACCEPTED')"),
 ]
 # indexes whose stat1 row must carry 'unordered' (navi's idx_plugin has the same
 # GROUP BY plugin_id hazard — the review lists it too).
@@ -182,7 +187,7 @@ def _inspect(c, path):
     except OSError:
         fbytes = 0
     rows_cache, out = {}, []
-    for name, tbl, cols, bpr in INDEXES:
+    for name, tbl, cols, bpr, *_w in INDEXES:
         applies = tbl in tabs and set(cols) <= (_cols(c, tbl) if tbl in tabs else set())
         if applies and tbl not in rows_cache:
             rows_cache[tbl] = _rows(c, tbl)
@@ -197,6 +202,7 @@ def _inspect(c, path):
             outdated = have != list(cols)
             exists = not outdated
         out.append({"name": name, "table": tbl, "columns": list(cols), "applies": applies,
+                    "where": (_w[0] if _w else ""),
                     "exists": exists, "outdated": outdated, "rows": rows,
                     "reason": "" if applies else ("no %s table" % tbl if tbl not in tabs
                                                  else "%s lacks a column" % tbl),
@@ -393,8 +399,9 @@ def optimize(path=None, emit=None, live=None, cancel=None):
                 if it.get("outdated"):         # same transaction: a cancel rolls the DROP back too
                     emit("  (replacing an older %s with the current column set)" % it["name"])
                     c.execute('DROP INDEX IF EXISTS "%s"' % it["name"])
-                c.execute('CREATE INDEX IF NOT EXISTS "%s" ON "%s"(%s)'
-                          % (it["name"], it["table"], ", ".join('"%s"' % x for x in it["columns"])))
+                c.execute('CREATE INDEX IF NOT EXISTS "%s" ON "%s"(%s)%s'
+                          % (it["name"], it["table"], ", ".join('"%s"' % x for x in it["columns"]),
+                             (" WHERE " + it["where"]) if it.get("where") else ""))
                 c.execute("COMMIT")
             except sqlite3.OperationalError as e:
                 try:

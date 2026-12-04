@@ -1118,3 +1118,46 @@ def zeroday_aliases(products: list, timeout: int = 40) -> dict:
                 for k, v in (a or {}).items() if isinstance(v, list)}
     except Exception:
         return {}
+
+
+RECAST_SYSTEM = (
+    "You translate an operator's plain-English request into Tenable VM RECAST / ACCEPT rule "
+    "DRAFTS. You never invent plugin ids, CVEs, hosts, routes or tags: you only select from what "
+    "the instruction names or from the lists you are given. navi.db resolves the actual findings "
+    "afterwards, and a human reviews every draft before anything is sent.\n"
+    "ACTIONS: 'ACCEPT' = accept the risk (findings stay but are marked accepted); 'RECAST' = change "
+    "the severity (needs severity NONE|LOW|MEDIUM|HIGH|CRITICAL). Host audit (compliance) results "
+    "use 'ACCEPT_RESULT' or 'CHANGE_RESULT' (needs compliance_result PASSED|FAILED|WARNING) with "
+    "resource_type HOST_AUDIT and audit_file + audit_name. Default resource_type is HOST.\n"
+    "TARGET (combine as the instruction says — all parts are AND'ed):\n"
+    "  routes: exact names from ROUTES (an exposure route = a group of plugins for one app)\n"
+    "  paths: exact strings from PATHS\n"
+    "  plugin_ids: only ids written in the instruction\n"
+    "  plugin_name_like: short substrings of plugin names the instruction describes (e.g. 'SSL Self-Signed')\n"
+    "  cves: only CVE ids written in the instruction\n"
+    "  hosts: hostnames / IPs written in the instruction\n"
+    "  tag: {\"key\":..,\"value\":..} from TAGS when the instruction scopes to a tag (e.g. 'on Dev assets')\n"
+    "EXPIRY: expires_at as YYYY-MM-DD when the instruction gives a date or a duration (today is given); "
+    "an accepted risk without an end date should still get one unless the instruction says permanent.\n"
+    "COMMENT: the business justification in the operator's words (required for ACCEPT).\n"
+    "One draft per distinct rule the instruction asks for.\n"
+    'Return ONLY JSON: {"drafts":[{"rule_name":"..","action":"ACCEPT|RECAST|ACCEPT_RESULT|CHANGE_RESULT",'
+    '"resource_type":"HOST|HOST_AUDIT|WEBAPP","severity":null,"original_severity":null,"compliance_result":null,'
+    '"false_positive":false,"expires_at":null,"comment":"..","target":{"routes":[],"paths":[],"plugin_ids":[],'
+    '"plugin_name_like":[],"cves":[],"hosts":[],"tag":null,"audit_file":null,"audit_name":null}}],'
+    '"questions":["anything ambiguous the operator must answer"]}')
+
+
+def recast_plan(prompt: str, routes: list, paths: list, tags: list, today: str, timeout: int = 60) -> dict:
+    """NL → {ok, drafts:[…], questions:[…]} — selectors only; core.recast resolves them."""
+    if not available():
+        return {"ok": False, "fallback": True, "message": why_unavailable() or "no model configured"}
+    payload = {"today": today, "routes": routes[:600], "paths": paths[:400], "tags": tags[:300]}
+    user = ("Lists (JSON):\n" + json.dumps(payload) + "\n\nInstruction:\n" + (prompt or "")
+            + "\n\nReturn ONLY the JSON described in the system prompt.")
+    try:
+        data = _extract_json(_messages(RECAST_SYSTEM, user, max_tokens=2500, timeout=timeout))
+        return {"ok": True, "drafts": data.get("drafts") or [], "questions": data.get("questions") or [],
+                "model": DEFAULT_MODEL}
+    except Exception as e:
+        return {"ok": False, "fallback": True, "message": f"LLM call failed ({e})"}

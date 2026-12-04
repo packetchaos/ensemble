@@ -2,7 +2,7 @@
 from core import navi_cli, llm, jobq, tagscope
 from .agent import (ExpRouteAgent, owners, routes, paths, tag_owner, coverage,
                     ownership_map, path_detail, resolve_owner,
-                    parse_dispositions, disposition_label,
+                    parse_dispositions, disposition_label, parse_recasts, rule_draft,
                     snapshot_state, start_build, _base, retag_owner_tags, note_run)
 from core.gates import confirmed
 
@@ -121,6 +121,14 @@ def interpret(p):
     # 1) Disposition instructions ("ignore the ICMP route", "accept the OpenSSL route",
     #    "all windows office routes are mitigated") are parsed locally — no model needed.
     disps = parse_dispositions(prompt, rt, pa)
+    # an accepted route/path can also become a Tenable ACCEPT rule (⚖ Accept rule on the row);
+    # "recast the X route to low" becomes a RECAST rule draft — both reviewed, then gated
+    for d in disps:
+        if d.get("disposition") == "Accepted":
+            d["rule_ok"] = True
+    rec = parse_recasts(prompt, rt, pa)
+    disps = disps + [m for m in rec if (m["kind"], m["match"].lower()) not in
+                     {(d["kind"], d["match"].lower()) for d in disps}]
     disp_keys = {(d["kind"], d["match"].strip().lower()) for d in disps}
 
     # If the model isn't available, still return whatever dispositions we found.
@@ -143,6 +151,10 @@ def interpret(p):
                          [{"name": o["name"], "type": o["type"], "alt": o.get("detail", "")} for o in ow],
                          assigned=assigned, owner_load=owner_load)
     if not out.get("ok"):
+        if disps:          # the model failed, but the disposition / recast phrases still stand
+            return {"ok": True, "mappings": disps, "rejected": [], "dispositions": len(disps),
+                    "llm_available": llm.available(), "warning": out.get("message", "AI unavailable"),
+                    **({"scope": tagscope.describe(*sc)} if sc else {})}, 200
         return {"ok": False, "message": out.get("message", "AI unavailable"),
                 "llm_available": llm.available()}, 200
     route_by = {(r["app_name"] or "").lower(): r for r in rt}
@@ -218,5 +230,58 @@ def pdetail(p):
     return {"ok": True, "result": path_detail((p or {}).get("path", ""), scope=_scope(p))}, 200
 
 
-ACTIONS = {"snapshot": snapshot, "load": load, "run": load, "interpret": interpret, "apply": apply,
+def _rule_args(p):
+    kind = (p.get("kind") or "").strip()
+    name = (p.get("name") or "").strip()
+    act = (p.get("action") or "ACCEPT").upper()
+    if kind not in ("route", "path") or not name:
+        return None, "kind (route | path) and name required"
+    if act not in ("ACCEPT", "RECAST"):
+        return None, "action must be ACCEPT or RECAST"
+    return rule_draft(kind, name, act, (p.get("severity") or "").upper() or None, p.get("expires_at") or None,
+                      (p.get("comment") or "").strip(), p.get("false_positive"), scope=_scope(p)), ""
+
+
+def rule_preview(p):
+    """What a Recast / Accept rule for this route or path would contain and cover — read only."""
+    from agents.recast.agent import preview
+    d, err = _rule_args(p)
+    if not d:
+        return {"ok": False, "error": err}, 400
+    out = preview(d)
+    if _scope(p):
+        out["scope"] = tagscope.describe(*_scope(p))
+    return {"ok": True, **out}, 200
+
+
+def apply_rule(p):
+    """Gated: create a Tenable Recast / Accept rule for a route or path (navi action recast create,
+    through the single choke point core.navi_cli.recast_create). navi writes the new rule into
+    navi.db, so the next ▶ Run counts its findings as decided."""
+    if not confirmed(p):
+        return {"ok": False, "error": "confirm=true required to create a rule"}, 400
+    from agents.recast.agent import resolve
+    d, err = _rule_args(p)
+    if not d:
+        return {"ok": False, "error": err}, 400
+    r = resolve(d)
+    sc = _scope(p)
+    cov = None
+    if not r["problems"]:
+        try:
+            from core import recast as _rc
+            im = _rc.impact(r["spec"]["filter"], budget="run")
+            cov = {"findings": im.get("findings"), "assets": im.get("assets")} if im.get("ok") else None
+        except Exception:
+            cov = None
+    ctx = {"target": f"Exposure Routes · {p.get('kind')}: {p.get('name')}" + (f" · tag {sc[0]} : {sc[1]}" if sc else ""),
+           "coverage": cov}
+    res = navi_cli.recast_create(r["spec"], agent="exproute", problems=r["problems"], context=ctx)
+    if r["problems"]:
+        return {**res, "error": res.get("message"), "problems": r["problems"]}, 400
+    return {**res, "spec": r["spec"], "conditions": r["conditions"],
+            "writes_enabled": navi_cli.writes_enabled()}, 200
+
+
+ACTIONS = {"rule_preview": rule_preview, "apply_rule": apply_rule, "snapshot": snapshot, "load": load, "run": load, "interpret": interpret, "apply": apply,
            "coverage": cover, "refresh": refresh, "map": omap, "path_detail": pdetail, "retag": retag}

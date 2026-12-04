@@ -1,0 +1,56 @@
+{
+ "codename": "",
+ "discipline": "Recast & Accept",
+ "category": "Risk",
+ "tagline": "Decide on risk out loud — with a reason and an end date.",
+ "lore": "",
+ "problem": "Accepted risks and recast severities pile up in Tenable VM with no owner looking at them: rules that never expire, accept rules with no justification, and no easy way to see which findings a rule actually covers. Exposure Routes could only record a decision as a tag, so a risk accepted in Tenable still looked like an ownership gap.",
+ "does": "Recast & Accept reads every Recast and Accept rule from navi.db, counts the open findings and assets each one covers, and flags the accepted risks that never expire or carry no justification. It drafts new rules from plain English, resolves them against navi.db into exact plugin ids and IPs, and creates them through navi once you approve — and Exposure Routes counts a finding an active Accept rule covers as decided.",
+ "glance": {
+  "caption": "Recast & Accept's own At a glance: active rules by action, accepted-risk hygiene (never expire, no justification, recast down), and the open findings the rules cover in navi.db."
+ },
+ "capabilities": [
+  [
+   "Every rule, from navi.db",
+   "Accept, Recast, Accept result and Change result rules from `navi config update recast` — status, expiry, justification and filter, filterable and paginated."
+  ],
+  [
+   "Coverage you can see",
+   "per active rule: the open, non-info findings and assets it covers in navi.db; rules with conditions navi.db can't check (a port) are listed, never guessed."
+  ],
+  [
+   "Accepted-risk hygiene",
+   "accepted risks that never expire, accept rules with no justification, rules expiring in 30 days, severities recast down."
+  ],
+  [
+   "Rules in plain English",
+   "describe the decision (\"accept the self-signed certificate findings on Lab assets for 90 days because…\"); the model picks selectors, navi.db resolves them, and you approve each rule."
+  ],
+  [
+   "From Exposure Routes",
+   "⚖ Rule on any route or path: accept its findings or recast their severity, narrowed to a tag in a tag view."
+  ],
+  [
+   "Maintain rules",
+   "enable, disable with a reason, change the expiry or delete — each one confirmed and in the Tagging log."
+  ]
+ ],
+ "how": "Reads navi.db's `recast` table (synced with `navi config update recast`). Rules are created and changed with `navi action recast create | update` and removed with `navi action delete recast`, behind the write gate and an explicit confirm; navi writes each change back into navi.db.",
+ "who": "Vulnerability management leads who own the exception process, and auditors who need every accepted risk to have a reason and an end date.",
+ "better": "Exposure Routes counts a finding an active Accept rule covers as decided, so ownership coverage reflects decisions made in Tenable. SLA Tracker and Exposure Score show what is left once accepted risk is set aside.",
+ "different": [
+  [
+   "Deterministic where it matters",
+   "the model only names routes, plugins, CVEs, hosts or a tag; navi.db decides the exact plugin ids and IPs in the rule."
+  ],
+  [
+   "Honest coverage",
+   "a rule navi.db can't evaluate is shown as such instead of being counted or dropped."
+  ],
+  [
+   "Accountable by default",
+   "an Accept rule needs a justification, and the page shows every accepted risk with no end date."
+  ]
+ ],
+ "cta": "Let Recast & Accept keep your exceptions honest — every accepted risk with a reason and an end date."
+}

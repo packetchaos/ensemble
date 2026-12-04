@@ -1,0 +1,27 @@
+{
+  "id": "recast",
+  "name": "Recast & Accept",
+  "icon": "🎚️",
+  "order": 23,
+  "category": "Risk",
+  "summary": "Reads every Recast and Accept rule from navi.db (navi config update recast), shows what each one covers in your findings, flags rules that never expire or expire soon, and drafts new rules from plain English — accept a risk with a justification and an end date, or recast a severity — created through navi (gated).",
+  "needs_backend": true,
+  "page": "page.html",
+  "actions": [
+    "run",
+    "refresh",
+    "impact",
+    "interpret",
+    "preview",
+    "apply",
+    "bulk_apply",
+    "rule_update",
+    "delete",
+    "log",
+    "log_export"
+  ],
+  "codename": "",
+  "hero": false,
+  "mission": "Ownership & SLA",
+  "status_panel": false
+}

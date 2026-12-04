@@ -19,6 +19,7 @@ import threading
 import time as _time
 
 from core import db, navi_cli, tagname, hx_summary, hx_rpp, tagscope, snapcache
+from core import recast as _rc
 from core.agents.base import Agent
 from core.security import private_open as _popen
 
@@ -157,6 +158,59 @@ def parse_dispositions(prompt, rts, pas):
                 m["path"] = best["path"]
             out.append(m)
     return out
+
+
+_SEVS = {"none": "NONE", "info": "NONE", "informational": "NONE", "low": "LOW", "medium": "MEDIUM",
+         "moderate": "MEDIUM", "high": "HIGH", "critical": "CRITICAL"}
+
+
+def parse_recasts(prompt, rts, pas):
+    """'recast the Jenkins route to low' / 'downgrade the /opt/app path to medium' → a mapping
+    that becomes a Tenable RECAST rule (reviewed, then created through Recast & Accept's gated
+    path). No model needed. owner carries the label shown in the table."""
+    out, seen = [], set()
+    for cl in re.split(r"\s*(?:;|\.|\n|,\s*(?=recast|downgrade|upgrade|lower|raise))\s*", (prompt or "").lower()):
+        if not re.search(r"\b(recast|downgrade|upgrade|lower|raise|re-?rate)\b", cl):
+            continue
+        m = re.search(r"\b(?:to|as)\s+(none|info|informational|low|medium|moderate|high|critical)\b", cl)
+        if not m:
+            continue
+        sev = _SEVS[m.group(1)]
+        kind = "path" if "path" in cl else ("route" if "route" in cl else None)
+        head = cl[:m.start()]
+        toks = [t for t in re.split(r"[^a-z0-9]+", head) if t and t not in _DISP_STOP
+                and t not in ("recast", "downgrade", "upgrade", "lower", "raise", "rerate", "re", "rate", "severity")]
+        cands = _targets(toks, rts, pas, kind)
+        if not cands:
+            continue
+        multi = bool(re.search(r"\ball\b", cl)) or "routes" in cl or "paths" in cl
+        for best in (cands[:50] if multi else cands[:1]):
+            key = (best["kind"], best["name"].lower())
+            if key in seen:
+                continue
+            seen.add(key)
+            mm = {"kind": best["kind"], "match": best["name"], "owner": "Recast → " + sev,
+                  "rule": {"action": "RECAST", "severity": sev}, "scope": best.get("scope", "")}
+            if best.get("path"):
+                mm["path"] = best["path"]
+            out.append(mm)
+    return out
+
+
+def rule_draft(kind, name, action="ACCEPT", severity=None, expires_at=None, comment="",
+               false_positive=None, scope=None) -> dict:
+    """A Recast & Accept draft for one route or path (core.recast resolves it from navi.db):
+    a route → every plugin on it; a path → the plugins found at it on the IPs it was found on.
+    A tag view (scope) adds the tag, so only the tag's assets (by IP) are in the rule."""
+    t = {"routes": [name]} if kind == "route" else {"paths": [name]}
+    if scope:
+        t["tag"] = {"key": scope[0], "value": scope[1]}
+    act = (action or "ACCEPT").upper()
+    label = ("Accept" if act == "ACCEPT" else "Recast → " + (severity or "?").upper())
+    return {"action": act, "severity": severity if act == "RECAST" else None, "expires_at": expires_at,
+            "comment": comment or "", "false_positive": false_positive, "target": t,
+            "rule_name": f"{label}: {kind} {name}"[:200],
+            "description": "Created by navi Ensemble · Exposure Routes"}
 
 
 def _info_rows(stdout: str) -> list[list]:
@@ -548,6 +602,7 @@ def _base(db_path=None, scope=None) -> dict:
     # user_assets       (name, user) -> assets, so an owner's workload is only their own assets
     name_owners, name_assets, name_display, tagged = {}, {}, {}, set()
     owned_assets, disp_assets, user_assets, asset_owned, asset_disp = {}, {}, {}, {}, {}
+    disp_lab = {}                           # (asset, name key) -> 'Ignored' | 'Accepted' | 'Mitigated' 
     _tf, _ta = _sf(scope, "asset_uuid")
     for r in q("SELECT asset_uuid, tag_value FROM tags WHERE " + tagname.sql_lit("tag_key", "Owner") + " AND tag_value IS NOT NULL" + _tf, _ta):
         val = (r.get("tag_value") or "").strip()
@@ -565,6 +620,7 @@ def _base(db_path=None, scope=None) -> dict:
         if user and disposition_label(user):
             disp_assets.setdefault(k, set()).add(au)
             asset_disp.setdefault(au, set()).add(k)
+            disp_lab[(au, k)] = disposition_label(user)
         elif user:
             owned_assets.setdefault(k, set()).add(au)
             user_assets.setdefault((k, user), set()).add(au)
@@ -591,83 +647,107 @@ def _base(db_path=None, scope=None) -> dict:
     path_assets, path_plugin, path_rows = {}, {}, set()
     route_paths, path_routes = {}, {}
     path_inherit = {}                       # path → assets owned for it THROUGH the plugin's route
-    zf = {"total": 0, "owned": 0, "decided": 0, "unowned": 0, "orphan": 0}
+    # decided = Ignored / Accepted / Mitigated, from Tenable FIRST (core/recast.decisions: the recast
+    # state navi recorded on the finding — or, on an older navi.db, the active Recast / Accept rules)
+    # and from Owner-tag dispositions on the route / a path:
+    #   Accepted  = an Accept rule · Mitigated = a Recast rule · Ignored = recast down to info
+    zf = {"total": 0, "owned": 0, "decided": 0, "unowned": 0, "orphan": 0,
+          "mitigated": 0, "accepted": 0, "ignored": 0,          # decided, split by decision
+          "accepted_rule": 0, "recast": 0}                       # Tenable said so (owned or not)
+    tdec = {"Mitigated": 0, "Accepted": 0, "Ignored": 0}        # Tenable decisions, owned or not
+    try:
+        dec = _rc.decisions(db_path)
+    except db.QueryTimeout:
+        raise
+    except Exception as _e:
+        _swallowed(_e)
+        dec = None
     zl = {"route_only": 0, "path_only": 0, "both": 0, "neither": 0}
     zp = {}                                 # plugin → [findings, owned, decided, orphan, route, paths set]
     zr, zpa = {}, {}                        # route / path → findings tagging it would close
     # coverage of each route / path by its FINDINGS, whatever method owns them —
-    # [findings, owned, decided] and the assets with a finding on it that isn't owned
+    # [findings, owned, decided, {decision: findings}] and the assets with a finding on it that isn't owned
     cov_r, cov_p, open_r, open_p = {}, {}, {}, {}
     a_open, a_cov, a_all = set(), set(), set()   # a_open: an asset with ANY finding not owned
     _zf, _za = _sf(scope, "asset_uuid")
+
+    def visit(pid, au, app, pths):
+        a_all.add(au)
+        plugin_asset_n[pid] = plugin_asset_n.get(pid, 0) + 1
+        own = asset_owned.get(au, ())
+        ka = _nk(app) if app else None
+        via_route = bool(ka and ka in own)
+        if app:
+            route_assets.setdefault(app, set()).add(au)
+        for p in pths:
+            path_assets.setdefault(p, set()).add(au)
+            path_plugin.setdefault(p, set()).add(pid)
+            path_rows.add((p, au))
+            if app:
+                route_paths.setdefault(app, set()).add(p)
+                path_routes.setdefault(p, set()).add(app)
+            if via_route:
+                path_inherit.setdefault(p, set()).add(au)
+        zl["both" if app and pths else "route_only" if app else "path_only" if pths else "neither"] += 1
+        e = zp.get(pid)
+        if e is None:
+            e = zp[pid] = [0, 0, 0, 0, app, set()]
+        e[0] += 1
+        e[5].update(pths)
+        zf["total"] += 1
+        is_owned = via_route or any(_nk(p) in own for p in pths)
+        tk = dec.kind(pid, au) if dec else None
+        if tk:
+            tdec[tk] += 1
+        kind = None
+        if not is_owned:
+            kind = tk or (disp_lab.get((au, ka)) if ka else None) \
+                or next((disp_lab[(au, _nk(p))] for p in pths if (au, _nk(p)) in disp_lab), None)
+        is_dec = kind is not None
+        for key, tbl, opn in ((app, cov_r, open_r),) + tuple((p, cov_p, open_p) for p in pths):
+            if not key:
+                continue
+            c_ = tbl.get(key)
+            if c_ is None:
+                c_ = tbl[key] = [0, 0, 0, {}]
+            c_[0] += 1
+            c_[1] += is_owned
+            if is_dec:
+                c_[2] += 1
+                c_[3][kind] = c_[3].get(kind, 0) + 1
+            if not is_owned:
+                opn.setdefault(key, set()).add(au)
+        if is_owned:
+            zf["owned"] += 1
+            e[1] += 1
+            a_cov.add(au)
+        elif is_dec:
+            zf["decided"] += 1               # a decision, not an owner: covered, never closed
+            zf[kind.lower()] += 1
+            e[2] += 1
+            a_cov.add(au)
+            a_open.add(au)
+        elif not app and not pths:
+            zf["orphan"] += 1
+            e[3] += 1
+            a_open.add(au)
+        else:
+            zf["unowned"] += 1
+            a_open.add(au)
+            if app:
+                zr[app] = zr.get(app, 0) + 1
+            for p in pths:
+                zpa[p] = zpa.get(p, 0) + 1
+
     try:
         src = "index" if hx_rpp.usable(db_path) else "navi.db"
         for pid, au, app, pths in hx_rpp.iter_findings(db_path, _zf, _za, budget="job"):
-            pid = str(pid)
-            a_all.add(au)
-            plugin_asset_n[pid] = plugin_asset_n.get(pid, 0) + 1
-            own = asset_owned.get(au, ())
-            dsp = asset_disp.get(au, ())
-            ka = _nk(app) if app else None
-            via_route = bool(ka and ka in own)
-            if app:
-                route_assets.setdefault(app, set()).add(au)
-            for p in pths:
-                path_assets.setdefault(p, set()).add(au)
-                path_plugin.setdefault(p, set()).add(pid)
-                path_rows.add((p, au))
-                if app:
-                    route_paths.setdefault(app, set()).add(p)
-                    path_routes.setdefault(p, set()).add(app)
-                if via_route:
-                    path_inherit.setdefault(p, set()).add(au)
-            zl["both" if app and pths else "route_only" if app else "path_only" if pths else "neither"] += 1
-            e = zp.get(pid)
-            if e is None:
-                e = zp[pid] = [0, 0, 0, 0, app, set()]
-            e[0] += 1
-            e[5].update(pths)
-            zf["total"] += 1
-            is_owned = via_route or any(_nk(p) in own for p in pths)
-            is_dec = (not is_owned) and bool((ka and ka in dsp) or any(_nk(p) in dsp for p in pths))
-            if app:
-                c_ = cov_r.get(app)
-                if c_ is None:
-                    c_ = cov_r[app] = [0, 0, 0]
-                c_[0] += 1
-                c_[1] += is_owned
-                c_[2] += is_dec
-                if not is_owned:
-                    open_r.setdefault(app, set()).add(au)
-            for p in pths:
-                c_ = cov_p.get(p)
-                if c_ is None:
-                    c_ = cov_p[p] = [0, 0, 0]
-                c_[0] += 1
-                c_[1] += is_owned
-                c_[2] += is_dec
-                if not is_owned:
-                    open_p.setdefault(p, set()).add(au)
-            if is_owned:
-                zf["owned"] += 1
-                e[1] += 1
-                a_cov.add(au)
-            elif is_dec:
-                zf["decided"] += 1               # a decision, not an owner: covered, never closed
-                e[2] += 1
-                a_cov.add(au)
-                a_open.add(au)
-            elif not app and not pths:
-                zf["orphan"] += 1
-                e[3] += 1
-                a_open.add(au)
-            else:
-                zf["unowned"] += 1
-                a_open.add(au)
-                if app:
-                    zr[app] = zr.get(app, 0) + 1
-                for p in pths:
-                    zpa[p] = zpa.get(p, 0) + 1
+            visit(str(pid), au, app, pths)
+        # Recast DOWN to info: navi stores the new (info) severity, so every "non-info" filter drops
+        # these findings — but they were real, and someone decided to ignore them. Add them back as
+        # Ignored, on their plugin's route and the paths they were found at.
+        for pid, au, app, pths in _rc.ignored_findings(db_path, _zf, _za):
+            visit(str(pid), au, app, pths)
     except db.QueryTimeout:
         raise
     except Exception as e:
@@ -682,7 +762,17 @@ def _base(db_path=None, scope=None) -> dict:
         _in = set(apps)
         app_plugins = {a: ps for a, ps in app_plugins.items() if a in _in}
         plugin_apps = {pid: {a for a in aps if a in _in} for pid, aps in plugin_apps.items()}
-    b["zip_raw"] = {"source": src, "findings": zf, "links": zl, "plugins": zp, "routes": zr,
+    zf["accepted_rule"], zf["recast"] = tdec["Accepted"], tdec["Mitigated"] + tdec["Ignored"]
+    rinfo = {"synced": False, "source": (dec.source if dec else ""), "decisions": tdec}
+    try:
+        if _rc.has_table(db_path):
+            _rs = _rc.rules(db_path)
+            rinfo.update({"synced": True, **_rc.summary(_rs), **_rc.matcher(db_path).info()})
+    except db.QueryTimeout:
+        raise
+    except Exception as _e:
+        _swallowed(_e)
+    b["zip_raw"] = {"source": src, "findings": zf, "links": zl, "plugins": zp, "routes": zr, "rules": rinfo,
                     "paths": zpa, "assets_open": a_open, "assets_covered": a_cov, "assets_all": a_all}
     b.update(name_owners=name_owners, name_assets=name_assets, name_display=name_display,
              owned_assets=owned_assets, disp_assets=disp_assets, user_assets=user_assets,
@@ -768,6 +858,7 @@ def zipper(b, db_path=None) -> dict:
     gap_p = sorted(z["paths"].items(), key=lambda x: (-x[1], x[0]))[:ZIP_GAP]
     a_all, a_open, a_cov = z["assets_all"], z["assets_open"], z["assets_covered"]
     return {"ok": True, "source": z["source"], "findings": zf, "links": dict(z["links"]), "plugins": pl,
+            "rules": z.get("rules") or {"synced": False},
             "ratio": ratio,
             "gap_routes": [{"name": n, "closes": c, "assets": len(b["route_assets"].get(n, ())),
                             "paths": len(rp.get(n, ()))} for n, c in gap_r],
@@ -1118,7 +1209,8 @@ def ownership_map(db_path=None, base=None, scope=None) -> dict:
         if not f or not f[0]:
             it.update(findings=0, findings_owned=0, findings_decided=0, coverage_pct=0.0)
             continue                      # no open finding on it: keep the tag-based status
-        tot, own, dec = f
+        tot, own, dec = f[0], f[1], f[2]
+        kinds = f[3] if len(f) > 3 else {}
         aset = (route_assets if is_r else path_assets).get(it["name"], set())
         it["findings"], it["findings_owned"], it["findings_decided"] = tot, own, dec
         it["coverage_pct"] = round(100.0 * own / tot, 1)
@@ -1127,8 +1219,11 @@ def ownership_map(db_path=None, base=None, scope=None) -> dict:
             it["status"] = "owned"
         elif own:
             it["status"] = "partial"
-        elif dec:                          # nothing owned; its findings carry a decision
-            it["status"] = (it.get("disposition") or "Accepted").lower()
+        elif dec:                          # nothing owned; its findings carry a decision —
+            # the one most of them carry (Tenable's recast / accept state or the Owner-tag disposition)
+            top = max(kinds.items(), key=lambda kv: kv[1])[0] if kinds else None
+            it["status"] = (top or it.get("disposition") or "Accepted").lower()
+            it["decisions"] = kinds
         else:
             it["status"] = "unowned"
         # who covers it besides its own tag
@@ -1423,7 +1518,7 @@ def path_detail(path, scope=None):
 CACHE_DIR = os.environ.get("NAVI_CACHE_DIR") or os.path.join(
     os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), "data", "cache")
 OWNERS_TTL = float(os.environ.get("NAVI_OWNERS_TTL_S", str(6 * 3600)))
-SNAP_VERSION = 2   # 496: + zip (route/path/plugin zipper); open non-info findings only
+SNAP_VERSION = 3   # 496: + zip (route/path/plugin zipper); 534: + Recast / Accept rules in the zip
 _SNAP_MEM = {}            # key -> snapshot dict
 _BUILDING = {}            # key -> {"job_id", "started"}
 _SLOCK = threading.Lock()

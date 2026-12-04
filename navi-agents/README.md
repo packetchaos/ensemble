@@ -48,7 +48,7 @@ run and starts the zero-dependency stdlib server — the reference server, whate
 (build 529). `python3 run.py fastapi` / `flask` remain opt-in alternatives behind the same
 security policy.
 
-The header shows the version, e.g. **v2.44.533** — `MAJOR.<specialists>.<build>`, where the middle
+The header shows the version, e.g. **v2.45.534** — `MAJOR.<specialists>.<build>`, where the middle
 number is the count of specialists the server discovered (`core/version.py`).
 
 **Point at your real tenant** (live data + tagging):
@@ -253,9 +253,10 @@ from `tools/hound_pages/<id>.json` (the same text feeds the intro panel under ea
 | Specialist | id | What it does |
 |---|---|---|
 | **Ownership** | `asset_ownership` | Multi-layer ownership (business owners; technology owners over routes & paths), % owned, unclaimed / blind, crown jewels |
-| **Exposure Routes** | `exproute` | Maps routes / paths to owners (`Owner: <app>: <user>`), with coverage analytics |
+| **Exposure Routes** | `exproute` | Maps routes / paths to owners (`Owner: <app>: <user>`), with coverage analytics; reads Recast / Accept rules (an accepted finding counts as decided) and creates one for any route or path |
 | **SLA Tracker** | `sla` | Findings against their remediation clock — what's overdue, by how long, for whom |
 | **Criticality Calibration** | `acr` | Adjust Asset Criticality Rating per tag (set / +N / −N), bulk or by plain-English rules |
+| **Recast & Accept** | `recast` | Every Recast / Accept rule from navi.db with the findings it covers and accepted-risk hygiene; drafts rules from plain English and creates / maintains them through `navi action recast` (gated) |
 | **Notify & Report** | `email` | Emails a dashboard or report as an email-safe HTML digest (gated) |
 
 ### Crypto & Certificates

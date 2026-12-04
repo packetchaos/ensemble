@@ -49,7 +49,7 @@ async function load(){
   const _seen=new Set(); const withIp=(o.assets||[]).filter(a=>a.ip_address&&!_seen.has(a.ip_address)&&_seen.add(a.ip_address));
   document.getElementById('kpi').innerHTML=
     `<div class="k"><div class="v">${o.count}</div><div class="l">affected assets</div></div>`
-    +(withIp.length?`<div class="k" style="display:flex;align-items:center">${c2Link('remediate',{plugin_id:o.plugin,targets:withIp.slice(0,256).map(a=>({ip:a.ip_address,uuid:a.asset_uuid,hostname:a.hostname})),source:'Plugin detail'},'🛠 Remediate on '+withIp.length+' host(s)')}</div>`:'');
+    +(withIp.length?`<div class="k" style="display:flex;align-items:center">${findingActions({plugin_id:o.plugin,targets:withIp.slice(0,256).map(a=>({ip:a.ip_address,uuid:a.asset_uuid,hostname:a.hostname})),source:'Plugin detail'},'🛠 Remediate on '+withIp.length+' host(s)')}</div>`:'');
   const t=document.querySelector('#atbl tbody');
   document.getElementById('acount').textContent=o.truncated?`(first ${o.assets.length.toLocaleString()} of ${Number(o.count).toLocaleString()})`:`(${o.assets.length})`;
   t.innerHTML = o.assets.length ? o.assets.map(a=>

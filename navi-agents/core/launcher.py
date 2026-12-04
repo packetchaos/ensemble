@@ -45,7 +45,9 @@ _MUTATING = {"hx_cancel", "tag_cancel", "release_cancel",   # stop work: never c
              "path_check", "deploy", "rollback",
              # Scan Confirmation — scan launch / control / sync / delete (gated: writes + NAVI_SCAN_LAUNCH + confirm)
              "scan_launch", "scan_stop", "scan_pause", "scan_resume", "scan_resume_watch", "scan_reverify",
-             "scan_delete_old"}
+             "scan_delete_old",
+             # Recast & Accept rules in Tenable VM (gated: writes + confirm) — create / change
+             "apply_rule", "rule_update"}
 
 
 # Live state — job progress, status, logs — must never be served from the result cache
@@ -316,7 +318,7 @@ DESTRUCTIVE = {"tag", "tag_candidate", "apply", "bulk_apply", "assign", "acr", "
                "command", "upload", "push_file", "campaign", "deploy", "rollback", "run_checks", "cred_test",
                "path_check", "scan_launch", "scan_resume", "scan_resume_watch", "scan_reverify",
                "scan_delete_old", "arm", "run_now", "retag", "tag_atlas", "tag_signal", "tag_uuids", "roadmap_tag",
-               "protect", "push"}
+               "protect", "push", "apply_rule", "rule_update"}
 _REMOTE_OK_AGENTS = {"settings"}           # enforces its own loopback + confirm rules per field
 
 

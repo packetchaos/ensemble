@@ -509,6 +509,14 @@ def _glance(uuid, tags, vrows=None, certs=None):
                 disp = _asset_dispositions(uuid, _sla)
         except Exception:
             disp = set()
+        try:                      # + Tenable's decisions on this asset's findings (recast / accepted)
+            from core import recast as _rc
+            _dec = _rc.decisions()
+            if _dec:
+                disp = set(disp) | {str(r.get("plugin_id")) for r in rows
+                                    if r.get("plugin_id") is not None and _dec.kind(r.get("plugin_id"), uuid)}
+        except Exception as _e:
+            _swallowed(_e)
         try:
             from core import fused_score as _fs
             th = _fs._sla_days(None)

@@ -43,6 +43,7 @@ ROSTER = {
     "exproute":         ("Exposure Routes", "", "Ownership & SLA", "🧭", "specialist"),
     "sla":              ("SLA Tracker", "", "Ownership & SLA", "⏱", "specialist"),
     "acr":              ("Criticality Calibration", "", "Ownership & SLA", "⚖️", "specialist"),
+    "recast":           ("Recast & Accept", "", "Ownership & SLA", "🎚️", "specialist"),
     "email":            ("Notify & Report", "", "Ownership & SLA", "📧", "instrument"),
     "certificate":      ("Certificates", "Certania", "Crypto & Certificates", "🔐", "hero"),
     "postquantum":      ("Post-Quantum", "Heimdall", "Crypto & Certificates", "⚛️", "hero"),
@@ -87,7 +88,9 @@ ICON_IMG = {i: "/static/icons/%s.png" % i for i in (
     "agentgroup", "classify", "exproute", "asset_ownership", "acr", "custom_audit", "sla", "email", "alert",
     "tagremoval", "c2", "contract", "fused_score", "dashboard", "argos", "was_asset", "compliance_asset",
     # build 514
-    "scan_confirm")}
+    "scan_confirm",
+    # build 534
+    "recast")}
 KIND_ORDER = {"hero": 0, "specialist": 1, "instrument": 2, "explorer": 3}
 
 

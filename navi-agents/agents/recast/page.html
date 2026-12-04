@@ -1,0 +1,277 @@
+<!DOCTYPE html>
+<html lang="en"><head>
+<meta charset="utf-8"/><meta name="viewport" content="width=device-width, initial-scale=1"/>
+<title>Recast &amp; Accept — navi Ensemble</title>
+<link rel="stylesheet" href="/static/console.css"/>
+<style>.fld{padding:8px;border-radius:7px;background:var(--bg-2,var(--panel-2));color:var(--ink);border:1px solid var(--line);font-family:inherit;font-size:12.5px;box-sizing:border-box}
+.g3{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(230px,100%),1fr));gap:10px}
+.g3 label{display:flex;flex-direction:column;gap:4px;font-size:12px;color:var(--ink-2)}
+.tseg{display:inline-flex;border:1px solid var(--line);border-radius:8px;overflow:hidden;flex-wrap:wrap}
+.tseg button{background:var(--panel);border:0;border-right:1px solid var(--line);padding:6px 11px;font-size:12px;color:var(--ink-2);cursor:pointer;font-family:inherit}
+.tseg button:last-child{border-right:0}.tseg button.on{background:var(--accent);color:#fff}
+.rst{display:inline-block;padding:2px 9px;border-radius:999px;font-size:11px;font-weight:700;border:1px solid var(--line);white-space:nowrap}
+.rst.active{color:var(--ok)}.rst.disabled{color:var(--mut)}.rst.expired{color:var(--crit)}.rst.soon{color:var(--warn,#e7c66b)}
+.act{font-weight:700;font-size:11.5px}.act.ACCEPT,.act.ACCEPT_RESULT{color:#6ea8ff}.act.RECAST,.act.CHANGE_RESULT{color:var(--med,#e7c66b)}
+.cond{font-family:var(--mono,ui-monospace,monospace);font-size:11px;color:var(--ink-2);white-space:pre-wrap;word-break:break-word}
+.draft{border:1px solid var(--line);border-left:3px solid var(--accent);border-radius:10px;padding:10px 12px;margin:8px 0;background:var(--panel-2)}
+.draft.bad{border-left-color:var(--crit)}
+.gatebar{background:var(--panel-2);border:1px solid var(--line);border-left:3px solid var(--warn,#e7c66b);border-radius:8px;padding:9px 12px;font-size:12.5px;color:var(--ink-2);margin:8px 0}
+</style>
+</head><body data-page-cache="off">
+<div class="wrap">
+  <header class="top" id="app-header"></header>
+
+  <section class="card">
+    <div class="toolbar"><div><h2 style="margin:0"><img class="bicon" src="/static/icons/recast.png?v=1" alt="" aria-hidden="true" draggable="false"> Recast &amp; Accept</h2>
+      <p class="sub" style="margin:2px 0 0">Every <b>Recast</b> and <b>Accept</b> rule in Tenable VM, read from navi.db's <span class="mono">recast</span> table (<span class="mono">navi config update recast</span>). See what each rule covers in your open findings, which accepted risks never expire, and draft new rules in plain English — accept a risk with a justification and an end date, or recast a severity. Rules are created through <span class="mono">navi action recast create</span> (gated). Every page reads the same three decisions: <b>Mitigated</b> = recast, <b>Accepted</b> = an Accept rule, <b>Ignored</b> = recast down to info — from each finding's recast state when navi records it, else estimated from the rules.</p></div>
+      <span style="margin-left:auto;display:flex;gap:6px;flex-wrap:wrap">
+        <a class="btn ghost sm" href="/web/recast-log.html" title="Every Recast and Accept action the Ensemble took">🎚️ Recast log →</a>
+        <button class="btn ghost sm" id="sync" title="Pull every Recast and Accept rule from Tenable VM into navi.db in the background (navi config update recast)">↻ Sync rules</button>
+        <button class="btn ghost sm" id="reload" title="Re-read the rules from navi.db">↻ Reload</button>
+        <button class="btn run sm" id="runImpact" title="Count the open findings and assets each active rule covers in navi.db (runs in the background)">▶ Run coverage</button></span></div>
+    <div id="gate" class="gatebar" style="display:none"></div>
+    <div id="flash" class="flash"></div>
+  </section>
+
+  <section class="card" id="secGlance" data-nav="At a glance" data-nav-icon="📊">
+    <h2 style="margin:0 0 2px;font-size:17px">📊 At a glance</h2>
+    <div id="glx"><p class="sub">loading…</p></div>
+  </section>
+
+  <section class="card" id="secAsk" data-nav="Ask · draft rules" data-nav-icon="✨">
+    <h2 style="margin:0">✨ Ask — describe the rule</h2>
+    <p class="sub" style="margin:2px 0 8px">e.g. <i>"Accept the risk of the SSL self-signed certificate findings on Lab assets for 90 days because they are isolated test hosts."</i> · <i>"Recast plugin 51192 to low on 10.0.0.12 until 2027-03-31."</i> · <i>"Accept the Jenkins route for 6 months — compensating WAF control."</i><br>
+      The model only picks <b>selectors</b> (routes, paths, plugin-name fragments, CVEs, hosts, a tag); navi.db turns them into the exact plugin ids and IPs in the rule. Common phrasings work without a model. Nothing is sent until you press <b>⚖ Create rule</b>.</p>
+    <textarea id="prompt" rows="3" class="fld" style="width:100%;font-family:ui-monospace,monospace"></textarea>
+    <div class="toolbar" style="margin-top:8px"><button class="btn run sm" id="ask">✨ Ask</button><span class="chip" id="askInfo"></span>
+      <button class="btn sm" id="createAll" style="display:none">⚖ Create all valid rules</button></div>
+    <div id="askFlash" class="flash"></div>
+    <div id="drafts"></div>
+  </section>
+
+  <section class="card" id="secBuild" data-nav="Build a rule" data-nav-icon="🛠">
+    <h2 style="margin:0">🛠 Build a rule</h2>
+    <p class="sub" style="margin:2px 0 8px">Every field you fill is AND'ed. Routes and paths come from navi.db (<span class="mono">vuln_route</span> / <span class="mono">vuln_paths</span>); a tag narrows the rule to that tag's assets by IP.</p>
+    <div class="g3">
+      <label>Action<select id="fAction" class="fld"><option value="ACCEPT">Accept risk</option><option value="RECAST">Recast severity</option></select></label>
+      <label>New severity (Recast)<select id="fSev" class="fld"><option value="">—</option><option>NONE</option><option>LOW</option><option>MEDIUM</option><option>HIGH</option><option>CRITICAL</option></select></label>
+      <label>Expires (blank = never)<input id="fExp" type="date" class="fld"></label>
+      <label>Rule name<input id="fName" class="fld" placeholder="generated if blank"></label>
+      <label>Routes (exact names, one per line)<textarea id="fRoutes" rows="2" class="fld"></textarea></label>
+      <label>Paths (one per line)<textarea id="fPaths" rows="2" class="fld"></textarea></label>
+      <label>Plugin ids (comma / space)<input id="fPlugins" class="fld" placeholder="51192 57582"></label>
+      <label>Plugin name contains<input id="fLike" class="fld" placeholder="SSL Self-Signed"></label>
+      <label>CVEs<input id="fCves" class="fld" placeholder="CVE-2024-3094"></label>
+      <label>Hosts / IPs<input id="fHosts" class="fld" placeholder="web01, 10.0.0.12"></label>
+      <label>Tag (Category : Value)<input id="fTag" class="fld" placeholder="Environment : Lab"></label>
+      <label style="flex-direction:row;align-items:center;gap:8px;margin-top:18px"><input id="fFp" type="checkbox"> Flag as false positive for Tenable review</label>
+    </div>
+    <label class="sub" style="display:block;margin-top:8px">Justification (required to accept a risk)<textarea id="fComment" rows="2" class="fld" style="width:100%"></textarea></label>
+    <div class="toolbar" style="margin-top:8px"><button class="btn run sm" id="fPreview">▶ Preview</button><button class="btn sm" id="fCreate" disabled>⚖ Create rule</button></div>
+    <div id="buildFlash" class="flash"></div>
+    <div id="buildOut"></div>
+  </section>
+
+  <section class="card" id="secRules" data-nav="Rules" data-nav-icon="📋">
+    <div class="toolbar" style="flex-wrap:wrap;gap:8px"><h2 style="margin:0">📋 Rules <span class="sub" id="ruleCount"></span></h2>
+      <span class="tseg" id="seg" style="margin-left:auto"></span>
+      <input id="q" class="fld" style="min-width:200px" placeholder="filter by name, comment, plugin, CVE…"></div>
+    <div id="ruleFlash" class="flash"></div>
+    <table id="ruleTbl"><thead><tr><th>Rule</th><th>Action</th><th>Filter</th><th>Expires</th><th>Status</th><th>Covers</th><th></th></tr></thead><tbody><tr><td colspan="7" class="sub">loading…</td></tr></tbody></table>
+  </section>
+
+  <section class="card" id="secUneval" style="display:none" data-nav-icon="⚠️">
+    <h2 style="margin:0 0 2px;font-size:17px">⚠️ Rules navi.db can't evaluate</h2>
+    <p class="sub" style="margin:2px 0 8px">These active rules use a condition navi.db can't match per plugin × asset (a port, a non-<span class="mono">eq</span> operator, a property navi doesn't store). Tenable still applies them; Exposure Routes and the coverage counts leave them out rather than guess.</p>
+    <table id="unevTbl"><thead><tr><th>Rule</th><th>Action</th><th>Why</th></tr></thead><tbody></tbody></table>
+  </section>
+  <footer>Recast &amp; Accept · rules from navi.db (navi config update recast) · gated navi action recast</footer>
+</div>
+<script src="/static/brand.js"></script>
+<script src="/static/console.js"></script>
+<script>
+const API=agentApi('recast'); let D=null, IMP={}, SEG='active', DRAFTS=[], BUILT=null, WRITES=false, GATE='';
+const N=v=>(v==null?0:v).toLocaleString();
+const GATE_NOTE=()=>WRITES?'':'\n\nWrites are gated on this server ('+GATE+') — nothing will be sent.';
+const ACTL={ACCEPT:'Accept',RECAST:'Recast',ACCEPT_RESULT:'Accept result',CHANGE_RESULT:'Change result'};
+function newVal(r){ return r.action==='RECAST'?'→ '+(r.severity||'?'):r.action==='CHANGE_RESULT'?'→ '+(r.compliance_result||'?'):''; }
+function expTxt(r){ if(!r.expires_at) return '<span class="sub">never</span>'; const d=String(r.expires_at).slice(0,10);
+  return esc(d)+(r.expires_in_days!=null&&r.status==='active'?' <span class="sub">('+Math.round(r.expires_in_days)+' d)</span>':''); }
+function stTxt(r){ return r.expiring_soon?'<span class="rst soon">expiring</span>':'<span class="rst '+esc(r.status)+'">'+esc(r.status)+'</span>'; }
+
+async function load(){
+  flash('flash','<span class="spin"></span> reading rules from navi.db…','run');
+  let o; try{ o=await API.post('run',{_nocache:true}); }catch(e){ o={ok:false,error:e.message}; }
+  if(!o||!o.ok){ flash('flash','✗ '+esc((o&&(o.error||o.message))||'failed'),'crit'); return; }
+  D=o.result||{}; WRITES=!!o.writes_enabled; GATE=o.write_gate||'';
+  const g=document.getElementById('gate'); g.style.display=GATE?'block':'none'; g.textContent=GATE?'Writes are off: '+GATE:'';
+  if(!D.synced) flash('flash','navi.db has no Recast rules yet — press <b>↻ Sync rules</b> (runs <span class="mono">navi config update recast</span>), then ↻ Reload.','idle');
+  else flashClear('flash');
+  renderGlanceAll(); renderRules(); renderUneval(); mountSectionNav();
+}
+function renderGlanceAll(){
+  const s=D.summary||{}, gv=D.governance||{}, ba=s.by_action||{}, m=D.matcher||{}, rt=s.recast_to||{};
+  const imp=Object.values(IMP), hasImp=imp.length>0;
+  const covF=imp.reduce((a,x)=>a+((x&&x.ok&&x.findings)||0),0), covA=imp.reduce((a,x)=>a+((x&&x.ok&&x.assets)||0),0);
+  renderGlance('glx',[
+    {title:'Rules', hero:{v:glanceNum(s.active), l:'active rules', u:`${N(s.total)} in navi.db · ${N(s.disabled)} disabled · ${N(s.expired)} expired`, sev:'info', filter:'active'},
+     bar:[{label:'Accept',value:ba.ACCEPT||0,color:'s6'},{label:'Recast',value:ba.RECAST||0,color:'med'},{label:'Accept result',value:ba.ACCEPT_RESULT||0,color:'s4'},{label:'Change result',value:ba.CHANGE_RESULT||0,color:'s3'}],
+     chips:[{v:glanceNum(s.expiring_soon), l:'expiring in 30 days', sev:s.expiring_soon?'med':'none', filter:'soon'},
+            {v:glanceNum(s.disabled), l:'disabled', sev:'none', filter:'disabled'},
+            {v:glanceNum(s.expired), l:'expired', sev:s.expired?'low':'none', filter:'expired'}]},
+    {title:'Accepted-risk hygiene', t:'What an auditor asks of accepted risk.',
+     hero:{v:glanceNum(gv.accept_no_expiry), l:'accepted risks that never expire', u:'give each an end date so it is reviewed', sev:gv.accept_no_expiry?'high':'ok', filter:'noexp'},
+     chips:[{v:glanceNum(gv.accept_no_comment), l:'accepted with no justification', sev:gv.accept_no_comment?'high':'none', filter:'nocomment'},
+            {v:glanceNum(gv.false_positive), l:'flagged false positive', sev:'info'},
+            {v:glanceNum(gv.recast_down), l:'recast down to LOW / NONE', sev:gv.recast_down?'med':'none'},
+            {v:glanceNum(gv.recast_up), l:'recast up to HIGH / CRITICAL', sev:'info'}],
+     ranked:{title:'Recast to', items:Object.entries(rt).sort((a,b)=>b[1]-a[1]).map(([k,v])=>({label:k, value:v})), empty:'No active Recast rules.'}},
+    {title:'Coverage in navi.db', t:'Open, non-info findings the active HOST rules cover. Press ▶ Run coverage.',
+     hero:{v:hasImp?glanceNum(covF):'—', l:'open findings covered by rules', u:hasImp?`on ${N(covA)} asset-rule pairs · ${N(imp.length)} rules counted`:'press ▶ Run coverage', sev:'info'},
+     chips:[{v:glanceNum(m.unevaluable_total), l:"rules navi.db can't evaluate", u:m.unevaluable_total?'listed at the bottom':'every active rule is counted', sev:m.unevaluable_total?'med':'none', ...(m.unevaluable_total?{href:'#secUneval'}:{})},
+            {v:(D.decisions||{}).source==='findings'?'exact':(D.decisions||{}).source==='rules'?'estimate':'—', l:'decisions source', u:(D.decisions||{}).source==='findings'?'navi recorded each finding\'s recast state':'from the rules — sync vulns with a current navi for exact counts', sev:(D.decisions||{}).source==='findings'?'ok':'med'},
+            {v:'→', l:'Exposure Routes', u:'mitigated = recast · accepted = accept · ignored = recast to info', href:'/agents/exproute/page.html'}]}
+  ], {active:[SEG], onFilter:(f,el,on)=>{ SEG=on?f:'all'; renderSeg(); renderRules(); }});
+}
+const SEGS=[['all','All'],['active','Active'],['soon','Expiring'],['noexp','Never expire'],['nocomment','No justification'],['ACCEPT','Accept'],['RECAST','Recast'],['disabled','Disabled'],['expired','Expired']];
+function renderSeg(){ const el=document.getElementById('seg');
+  el.innerHTML=SEGS.map(([k,l])=>`<button data-k="${k}" class="${SEG===k?'on':''}">${l}</button>`).join('');
+  el.querySelectorAll('button').forEach(b=>b.onclick=()=>{ SEG=b.dataset.k; renderSeg(); renderRules(); renderGlanceAll(); }); }
+function segOk(r){ const acc=r.action==='ACCEPT'||r.action==='ACCEPT_RESULT';
+  return SEG==='all'||(SEG==='active'&&r.status==='active')||(SEG==='soon'&&r.expiring_soon)||(SEG==='disabled'&&r.status==='disabled')
+    ||(SEG==='expired'&&r.status==='expired')||(SEG==='noexp'&&acc&&r.status==='active'&&!r.expires_at)
+    ||(SEG==='nocomment'&&acc&&r.status==='active'&&!(r.comment||'').trim())||(SEG===r.action); }
+function renderRules(){
+  const q=(document.getElementById('q').value||'').toLowerCase();
+  const rows=(D&&D.rules||[]).filter(segOk).filter(r=>!q||[r.rule_name,r.comment,r.description,(r.plugin_ids||[]).join(' '),(r.cves||[]).join(' '),(r.conditions||[]).join(' ')].join(' ').toLowerCase().includes(q));
+  document.getElementById('ruleCount').textContent='('+N(rows.length)+(D&&D.total>rows.length?' of '+N(D.total):'')+')';
+  hPageReset('ruleTbl'); hPaginate('ruleTbl', rows, r=>{ const im=IMP[r.rule_id];
+    const cov=im?(im.ok?`<b>${N(im.findings)}</b> findings<br><span class="sub">${N(im.assets)} assets</span>`:`<span class="sub" title="${esc(im.reason||'')}">not here</span>`):'<span class="sub">—</span>';
+    const btns=[r.status==='disabled'?`<button class="btn ghost sm" data-en="${esc(r.rule_id)}">⏵ Enable</button>`:`<button class="btn ghost sm" data-dis="${esc(r.rule_id)}">⏸ Disable</button>`,
+      `<button class="btn ghost sm" data-ext="${esc(r.rule_id)}">📅 Expiry</button>`,`<button class="btn ghost sm" data-del="${esc(r.rule_id)}">🗑 Delete</button>`,
+      `<a class="btn ghost sm" href="/web/recast-log.html?rule_id=${encodeURIComponent(r.rule_id)}" title="Every action the Ensemble took on this rule">🕘 History</a>`].join(' ');
+    return `<tr><td><b>${esc(r.rule_name||r.rule_id)}</b>${r.comment?'<div class="sub" style="font-size:11.5px">'+esc(r.comment)+'</div>':''}<div class="sub mono" style="font-size:10.5px">${esc(r.resource_type)} · ${esc(r.rule_id)}</div></td>
+      <td><span class="act ${esc(r.action)}">${esc(ACTL[r.action]||r.action)} ${esc(newVal(r))}</span>${r.false_positive?'<div class="sub">false positive</div>':''}</td>
+      <td class="cond">${esc((r.conditions||[]).join('\n'))}</td><td>${expTxt(r)}</td><td>${stTxt(r)}</td><td>${cov}</td><td style="white-space:nowrap">${btns}</td></tr>`; },
+    {cols:7, empty:'<tr><td colspan="7" class="sub">'+(D&&D.synced?'No rules match.':'No rules in navi.db — ↻ Sync rules.')+'</td></tr>',
+     wire:tb=>{ tb.querySelectorAll('[data-dis]').forEach(b=>b.onclick=()=>toggle(b.dataset.dis,false));
+       tb.querySelectorAll('[data-en]').forEach(b=>b.onclick=()=>toggle(b.dataset.en,true));
+       tb.querySelectorAll('[data-ext]').forEach(b=>b.onclick=()=>extend(b.dataset.ext));
+       tb.querySelectorAll('[data-del]').forEach(b=>b.onclick=()=>del(b.dataset.del)); }});
+  setNavCount('secRules', N((D&&D.summary&&D.summary.active)||0)+' active');
+}
+function renderUneval(){ const u=((D&&D.matcher)||{}).unevaluable||[]; const sec=document.getElementById('secUneval');
+  sec.style.display=u.length?'block':'none';
+  /* only in the Jump-to bar when there is something to show (mountSectionNav lists every data-nav section) */
+  if(u.length) sec.dataset.nav="Not checked here"; else delete sec.dataset.nav;
+  document.querySelector('#unevTbl tbody').innerHTML=u.map(x=>`<tr><td>${esc(x.rule_name||x.rule_id)}</td><td><span class="act ${esc(x.action)}">${esc(ACTL[x.action]||x.action)}</span></td><td class="sub">${esc(x.reason)}</td></tr>`).join(''); }
+const byId=id=>((D&&D.rules)||[]).find(r=>r.rule_id===id)||{};
+
+async function runImpact(){ const b=document.getElementById('runImpact'); b.disabled=true;
+  flash('flash','<span class="spin"></span> counting what each active rule covers in navi.db — runs in the background, you can leave this page…','run');
+  let o; try{ o=await runAgentJob('recast','impact',{}, {label:'Recast & Accept coverage'}); }catch(e){ o={ok:false,error:e.message}; }
+  b.disabled=false; const r=(o&&o.result)||o||{};
+  if(!r.ok){ flash('flash','✗ '+esc(r.error||r.message||'failed'),'crit'); return; }
+  IMP=r.impact||{}; flash('flash','✓ coverage counted for '+N(r.counted)+' active HOST rule(s)'+(r.limited?' (the newest '+N(r.counted)+' of '+N(r.active_host)+')':'')
+    +(r.source==='findings'?' — exact: from the recast state navi recorded on each finding.':' — estimated from the rules (sync vulns with a current navi to record each finding\'s recast state).'),'ok');
+  renderGlanceAll(); renderRules(); }
+
+/* ---- writes: every one confirms, names the rule, and is gated server-side ---- */
+async function afterWrite(o, okMsg, el){
+  if(o&&o.ok){ flash(el,'✓ '+okMsg+' — in the <a href="/web/recast-log.html">Recast log</a>. navi updated the rules in navi.db; reloading… Findings carry the new state after the next vulns sync with <span class="mono">--days</span> (a <span class="mono">--since</span> sync only returns state changes).','ok'); await load(); return true; }
+  flash(el,'✗ '+esc((o&&(o.message||o.error))||'failed')+((o&&o.blocked)?' (recorded in the <a href="/web/recast-log.html">Recast log</a>)':' (see the <a href="/web/recast-log.html">Recast log</a>)'),'crit'); return false; }
+async function toggle(id, en){ const r=byId(id); let reason='';
+  if(!en){ reason=prompt('Why is "'+(r.rule_name||id)+'" being disabled? (recorded on the rule)')||''; if(r.action==='ACCEPT'&&!reason.trim()) return; }
+  if(!confirm((en?'Enable':'Disable')+' the '+(ACTL[r.action]||r.action)+' rule "'+(r.rule_name||id)+'" in Tenable VM?'+GATE_NOTE())) return;
+  let o; try{ o=await API.post('rule_update',{rule_id:id,[en?'enable':'disable']:true,disabled_reason:reason,confirm:true}); }catch(e){ o={ok:false,error:e.message}; }
+  afterWrite(o,(en?'enabled ':'disabled ')+(r.rule_name||id),'ruleFlash'); }
+async function extend(id){ const r=byId(id);
+  const v=prompt('New expiry for "'+(r.rule_name||id)+'" (YYYY-MM-DD), or "never":', r.expires_at?String(r.expires_at).slice(0,10):''); if(v==null) return;
+  const never=v.trim().toLowerCase()==='never';
+  if(never&&r.action==='ACCEPT'&&!confirm('An accepted risk with no end date is never reviewed. Remove the expiry anyway?')) return;
+  if(!confirm('Set the expiry of "'+(r.rule_name||id)+'" to '+(never?'never':v.trim())+' in Tenable VM?'+GATE_NOTE())) return;
+  let o; try{ o=await API.post('rule_update',never?{rule_id:id,no_expiration:true,confirm:true}:{rule_id:id,expires_at:v.trim(),confirm:true}); }catch(e){ o={ok:false,error:e.message}; }
+  afterWrite(o,'expiry updated on '+(r.rule_name||id),'ruleFlash'); }
+async function del(id){ const r=byId(id);
+  if(!confirm('DELETE the '+(ACTL[r.action]||r.action)+' rule "'+(r.rule_name||id)+'" from Tenable VM?\n\n'+(r.conditions||[]).join('\n')+'\n\nThis cannot be undone — the findings it covers go back to their original '+(r.action==='ACCEPT'?'state':'severity')+'. (Disable keeps the rule for later.)'+GATE_NOTE())) return;
+  let o; try{ o=await API.post('delete',{rule_id:id,confirm:true}); }catch(e){ o={ok:false,error:e.message}; }
+  afterWrite(o,'deleted '+(r.rule_name||id),'ruleFlash'); }
+
+/* ---- drafts (✨ Ask) ---- */
+function draftHtml(x,i){ const s=x.spec||{}, im=x.impact||{}, bad=(x.problems||[]).length;
+  return `<div class="draft ${bad?'bad':''}"><div class="toolbar" style="margin:0;gap:8px;flex-wrap:wrap"><span class="act ${esc(s.action)}">${esc(ACTL[s.action]||s.action||'?')} ${esc(s.action==='RECAST'?'→ '+(s.severity||'?'):'')}</span><b>${esc(s.rule_name||'')}</b>
+    <span class="sub">${s.expires_at?'expires '+esc(s.expires_at):'<span style="color:var(--warn,#e7c66b)">no expiry</span>'}</span>
+    <span class="sub" style="margin-left:auto">${im.ok?'covers <b>'+N(im.findings)+'</b> open findings on <b>'+N(im.assets)+'</b> assets':esc(im.reason||'')}</span>
+    ${bad?'':`<button class="btn sm" data-c="${i}">⚖ Create rule</button>`}<button class="btn ghost sm" data-e="${i}">✎ Edit</button></div>
+    <div class="cond" style="margin-top:6px">${esc((x.conditions||[]).join('\n')||'(no filter)')}</div>
+    ${s.comment?'<div class="sub" style="margin-top:4px">Justification: '+esc(s.comment)+'</div>':''}
+    ${(x.notes||[]).length?'<div class="sub" style="margin-top:4px;font-size:11.5px">'+esc(x.notes.join(' · '))+'</div>':''}
+    ${bad?'<div style="margin-top:6px;color:var(--crit);font-size:12px">'+x.problems.map(esc).join('<br>')+'</div>':''}
+    <div class="flash" id="dfl${i}"></div></div>`; }
+function renderDrafts(){ const el=document.getElementById('drafts'); el.innerHTML=DRAFTS.map(draftHtml).join('');
+  el.querySelectorAll('[data-c]').forEach(b=>b.onclick=()=>createDraft(+b.dataset.c));
+  el.querySelectorAll('[data-e]').forEach(b=>b.onclick=()=>toForm(DRAFTS[+b.dataset.e]));
+  const ok=DRAFTS.filter(x=>!(x.problems||[]).length&&!x._done).length;
+  const ca=document.getElementById('createAll'); ca.style.display=ok>1?'inline-block':'none'; ca.textContent='⚖ Create all '+ok+' valid rules'; }
+async function ask(){ const prompt=document.getElementById('prompt').value.trim(); if(!prompt) return flash('askFlash','Describe the rule first.','crit');
+  flash('askFlash','<span class="spin"></span> drafting rules and resolving them against navi.db…','run');
+  let o; try{ o=await API.post('interpret',{prompt}); }catch(e){ o={ok:false,error:e.message}; }
+  if(!o||!o.ok){ flash('askFlash','✗ '+esc((o&&(o.error||o.message))||'failed'),'crit'); return; }
+  DRAFTS=o.drafts||[]; document.getElementById('askInfo').textContent=(o.parser==='model'?'drafted by '+(o.model||'the model'):'local parser'+(o.llm_available?'':' (no model configured)'));
+  if(!DRAFTS.length) flash('askFlash','No rule found in that — say accept or recast, and name plugins, CVEs, a route/path, hosts or a tag.','warn');
+  else if((o.questions||[]).length) flash('askFlash','The model asks: '+o.questions.map(esc).join(' · '),'warn');
+  else flashClear('askFlash');
+  renderDrafts(); }
+function confirmText(s,im){ return 'Create this '+(ACTL[s.action]||s.action)+' rule in Tenable VM?\n\n'+(s.rule_name||'')+(s.action==='RECAST'?'\nNew severity: '+s.severity:'')
+  +'\nExpires: '+(s.expires_at||'never')+(s.comment?'\nJustification: '+s.comment:'')+'\n\n'+(im&&im.ok?'Covers '+N(im.findings)+' open findings on '+N(im.assets)+' assets in navi.db.\n':'')+GATE_NOTE(); }
+async function createDraft(i){ const x=DRAFTS[i]; if(!x||x._done) return;
+  if(!confirm(confirmText(x.spec,x.impact)+'\n\n'+(x.conditions||[]).slice(0,8).join('\n'))) return;
+  flash('dfl'+i,'<span class="spin"></span> sending to navi…','run');
+  let o; try{ o=await API.post('apply',{draft:x.draft||specToDraft(x),confirm:true}); }catch(e){ o={ok:false,error:e.message}; }
+  if(await afterWrite(o,'created '+(x.spec.rule_name||'the rule')+(o.rule_id?' ('+o.rule_id+')':''),'askFlash')){ x._done=true; renderDrafts(); }
+  else flash('dfl'+i,'✗ '+esc(o.message||o.error||'failed'),'crit'); }
+document.getElementById('createAll').onclick=async()=>{ const todo=DRAFTS.filter(x=>!(x.problems||[]).length&&!x._done); if(!todo.length) return;
+  if(!confirm('Create '+todo.length+' rules in Tenable VM?\n\n'+todo.map(x=>'• '+(ACTL[x.spec.action]||x.spec.action)+': '+x.spec.rule_name+' (expires '+(x.spec.expires_at||'never')+')').join('\n')+GATE_NOTE())) return;
+  let o; try{ o=await API.post('bulk_apply',{drafts:todo.map(x=>x.draft||specToDraft(x)),confirm:true}); }catch(e){ o={ok:false,error:e.message}; }
+  (o.results||[]).forEach((r,k)=>{ if(r.ok) todo[k]._done=true; });
+  afterWrite({ok:o.created>0, message:o.error||((o.results||[]).filter(r=>!r.ok).map(r=>r.message).join('; '))}, 'created '+N(o.created)+' of '+todo.length+' rules','askFlash'); renderDrafts(); };
+
+/* ---- the form ---- */
+const lines=v=>String(v||'').split(/\n+/).map(s=>s.trim()).filter(Boolean), words=v=>String(v||'').split(/[\s,;]+/).map(s=>s.trim()).filter(Boolean);
+function formDraft(){ const tg=document.getElementById('fTag').value.split(' : ');
+  return {action:fAction.value, severity:fSev.value||null, expires_at:fExp.value||null, rule_name:fName.value.trim(), comment:fComment.value.trim(), false_positive:fFp.checked?true:null,
+    target:{routes:lines(fRoutes.value), paths:lines(fPaths.value), plugin_ids:words(fPlugins.value), plugin_name_like:fLike.value.trim()?[fLike.value.trim()]:[],
+      cves:words(fCves.value), hosts:words(fHosts.value), tag:tg.length===2&&tg[0].trim()&&tg[1].trim()?{key:tg[0].trim(),value:tg[1].trim()}:null}}; }
+function specToDraft(x){ return x.draft; }
+function toForm(x){ const d=x.draft||{}, t=d.target||{}, s=x.spec||{};
+  fAction.value=s.action==='RECAST'?'RECAST':'ACCEPT'; fSev.value=s.severity||''; fExp.value=(s.expires_at||'').slice(0,10); fName.value=s.rule_name||''; fComment.value=s.comment||'';
+  fFp.checked=!!s.false_positive; fRoutes.value=(t.routes||[]).join('\n'); fPaths.value=(t.paths||[]).join('\n'); fPlugins.value=(t.plugin_ids||[]).join(' ');
+  fLike.value=(t.plugin_name_like||[])[0]||''; fCves.value=(t.cves||[]).join(' '); fHosts.value=(t.hosts||[]).join(', '); fTag.value=t.tag&&t.tag.key?t.tag.key+' : '+t.tag.value:'';
+  BUILT=null; fCreate.disabled=true; document.getElementById('secBuild').scrollIntoView({behavior:'smooth'}); }
+async function fpreview(){ flash('buildFlash','<span class="spin"></span> resolving against navi.db…','run');
+  let o; try{ o=await API.post('preview',{draft:formDraft()}); }catch(e){ o={ok:false,error:e.message}; }
+  if(!o||!o.ok){ flash('buildFlash','✗ '+esc((o&&(o.error||o.message))||'failed'),'crit'); return; }
+  BUILT={...o, draft:formDraft()}; flashClear('buildFlash');
+  document.getElementById('buildOut').innerHTML=draftHtml({...BUILT, _form:true},'F').replace(/<button class="btn sm" data-c="F">⚖ Create rule<\/button>/,'').replace(/<button class="btn ghost sm" data-e="F">✎ Edit<\/button>/,'');
+  fCreate.disabled=!!(o.problems||[]).length; }
+['fAction','fSev','fExp','fName','fRoutes','fPaths','fPlugins','fLike','fCves','fHosts','fTag','fFp','fComment'].forEach(id=>document.getElementById(id).addEventListener('input',()=>{ BUILT=null; fCreate.disabled=true; }));
+document.getElementById('fPreview').onclick=fpreview;
+document.getElementById('fCreate').onclick=async()=>{ if(!BUILT||(BUILT.problems||[]).length) return;
+  if(!confirm(confirmText(BUILT.spec,BUILT.impact)+'\n\n'+(BUILT.conditions||[]).slice(0,8).join('\n'))) return;
+  let o; try{ o=await API.post('apply',{draft:BUILT.draft,confirm:true}); }catch(e){ o={ok:false,error:e.message}; }
+  if(await afterWrite(o,'created '+(BUILT.spec.rule_name||'the rule')+(o.rule_id?' ('+o.rule_id+')':''),'buildFlash')){ BUILT=null; fCreate.disabled=true; } };
+
+document.getElementById('sync').onclick=async()=>{ let o; try{ o=await API.post('refresh',{}); }catch(e){ o={ok:false,message:e.message}; }
+  flash('flash',o.ok?'↻ Syncing Recast and Accept rules from Tenable VM into navi.db in the background — ↻ Reload in a minute. <a href="/web/agent-runs.html">Runs log</a>':'✗ '+esc(o.message||'failed'),o.ok?'ok':'crit'); };
+document.getElementById('reload').onclick=load;
+document.getElementById('runImpact').onclick=runImpact;
+document.getElementById('ask').onclick=ask;
+document.getElementById('q').addEventListener('input',renderRules);
+/* hand-off from Exposure Routes: ?route=<name> / ?path=<name> pre-fills the form (never sends) */
+(function(){ const u=new URLSearchParams(location.search); if(u.get('route')) fRoutes.value=u.get('route'); if(u.get('path')) fPaths.value=u.get('path');
+  if(u.get('plugin')) fPlugins.value=u.get('plugin'); if(u.get('cve')) fCves.value=u.get('cve'); if(u.get('hosts')) fHosts.value=u.get('hosts').split(',').join(', ');
+  if(['route','path','plugin','cve','hosts'].some(k=>u.get(k))) setTimeout(()=>document.getElementById('secBuild').scrollIntoView({behavior:'smooth'}),300); })();
+mountAgentHeader({id:'recast',icon:'🎚️',name:'Recast & Accept',sub:'Recast / Accept rules · coverage in navi.db · plain-English drafts · gated navi action recast'});
+renderSeg(); load();
+</script>
+</body></html>

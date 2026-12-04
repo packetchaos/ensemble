@@ -38,6 +38,36 @@ Speed: membership (route → assets, route ↔ path) is built from linear scans 
 of the old `LIKE '%…%'` cross-joins. 100K findings / 300 routes went from ~3 minutes to 0.4 s;
 600K findings / 1,500 routes builds in ~5 s.
 
+## Recast & Accept rules (2.45.534)
+
+Exposure Routes reads Tenable's decisions alongside Owner tags, in the same three buckets as the
+Owner-tag dispositions:
+
+| Tenable | Decision |
+|---|---|
+| a Recast rule changed the severity | **Mitigated** |
+| an Accept rule covers it | **Accepted** |
+| a Recast rule took it down to info | **Ignored** |
+
+`core/recast.decisions()` reads them from the findings when navi records the recast state
+(`vulns.severity_modification_type` / `original_severity` / `recast_rule_uuid`, navi 8.8.4+ — exactly
+what Tenable applied; ⚡ Optimize adds the partial covering index `hx_v_mod`), else estimates them from
+the active rules in the `recast` table (a plugin × asset matcher; rules with a `port` or non-`eq`
+condition are left out). Tenable's decision wins over a route/path disposition tag; a real Owner tag
+wins over both. A finding recast to info is stored by navi with severity info, so every non-info filter
+drops it — `core/recast.ignored_findings()` adds those back to the surface as Ignored (findings source
+only). The split drives the zipper, each route/path's status (the decision most of its findings carry),
+the coverage donuts and the Sankey; Asset Ownership, SLA Tracker and the Asset Dossier use the same
+decisions.
+
+**⚖ Rule** (Close the gap rows) and **⚖ Accept rule… / ⚖ Rule…** (✨ Ask rows) open a rule card:
+Accept or Recast → severity, an expiry (90 days by default), a justification (required to
+accept), ▶ Preview (exact filter + the open findings / assets it covers), then **⚖ Create rule**
+(`apply_rule`, gated + confirm, through `core.navi_cli.recast_create`). A route's rule lists every
+plugin on the route; a path's rule lists the plugins found at it on the IPs it was found on; a tag
+view adds the tag's IPs. ✨ Ask understands *"recast the Jenkins route to low"* without a model.
+navi writes the new rule into navi.db, so the next ▶ Run counts it.
+
 ## Build 498
 
 - **Runs are reported like every other specialist's.** ▶ Run / ↻ rebuild / ↻ refresh owners send

@@ -285,7 +285,8 @@ async function pathDetail(path,app){ const el=document.getElementById('pathDetai
     +((d.assets||[]).some(a=>a.ip)?'<select id="gapRemPid" class="fld" style="font-size:12px;max-width:260px" title="The plugin to remediate on these hosts">'
        +(d.plugins||[]).map(p=>'<option value="'+esc(p)+'">'+esc(p)+((d.plugin_names||{})[p]?' · '+esc(String(d.plugin_names[p]).slice(0,48)):'')+'</option>').join('')+'</select>'
        +'<button class="btn" id="gapRemediate" style="white-space:nowrap" title="Hand these hosts + the plugin to Remote Remediation — pre-filled; nothing runs until you confirm there">🛠 Remediate → Remote Remediation</button>'
-       +'<button class="btn ghost sm" id="gapValidate" style="white-space:nowrap" title="Hand this path + hosts to Remote Remediation to check it exists on each host first">🔎 Validate path</button>':'')
+       +'<button class="btn ghost sm" id="gapValidate" style="white-space:nowrap" title="Hand this path + hosts to Remote Remediation to check it exists on each host first">🔎 Validate path</button>'
+       +'<button class="btn ghost sm" id="gapRecast" style="white-space:nowrap" title="Accept the risk or recast the severity of the chosen plugin on these hosts with a Tenable rule — previewed and confirmed here, recorded in the Recast log">⚖ Recast / Accept</button>':'')
     +'</span></div>'
     +((d.assets||[]).length?'<div style="overflow:auto;margin-top:8px"><table style="width:100%"><thead><tr><th>Asset</th><th>ACR</th><th>Plugins here</th><th>Tenable</th></tr></thead><tbody>'+rowsH+'</tbody></table></div>':'<p class="sub" style="margin-top:8px">No assets resolved for this path.</p>')
     +(d.findings&&d.findings.length?'<p class="sub" style="margin-top:8px">Finding IDs ('+d.findings.length+'): <span class="mono">'+esc(d.findings.slice(0,60).join(', '))+(d.findings.length>60?' …':'')+'</span></p>':'')
@@ -293,6 +294,11 @@ async function pathDetail(path,app){ const el=document.getElementById('pathDetai
   const b=document.getElementById('gapEmail'); if(b)b.onclick=emailGap;
   const rb=document.getElementById('gapRemediate'); if(rb) rb.onclick=()=>remediateGap('remediate');
   const vb=document.getElementById('gapValidate'); if(vb) vb.onclick=()=>remediateGap('validate_path');
+  const rcb=document.getElementById('gapRecast'); if(rcb) rcb.onclick=()=>{ const g=window.__GAP; const sel=document.getElementById('gapRemPid');
+    const pid=sel?sel.value:''; if(!g||!pid) return;
+    recastDialog({plugin_id:pid, plugin_name:(g.plugin_names||{})[pid]||'',
+      targets:(g.assets||[]).filter(a=>a.ip||a.hostname).map(a=>({ip:String(a.ip||'').split(',')[0].trim(), uuid:a.uuid, hostname:a.hostname||''})),
+      source:'Exposure Routes · '+g.path}); };
 }
 /* build 498: hand the clicked path to Remote Remediation for immediate action — the same
    sessionStorage hand-off every specialist uses (console.js c2Handoff): its hosts, the path and

@@ -586,6 +586,13 @@ def compute(path=None, tag_key=None, tag_value=None, top=12, now_jd=None, rdy=No
             if tv is not None:
                 scope = {au for au, vs in seg_of.items() if tv in vs}
         EX = dispositions(con, tables)
+        try:                      # + Tenable's own decisions (recast / accepted findings, core/recast)
+            from core import recast as _rc
+            _dec = _rc.decisions(path)
+            if _dec:
+                EX = _rc.MergedEX(EX, _dec)
+        except Exception as _e:
+            _swallowed(_e)
 
         # ---- assets: name + ACR for the worst-asset table and crown jewels
         ainfo, has_acr = {}, "acr" in acols

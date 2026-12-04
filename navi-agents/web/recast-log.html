@@ -1,0 +1,138 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1"/>
+<title>Recast Log — navi Ensemble</title>
+<link rel="stylesheet" href="/static/console.css"/>
+<style>
+.kpi{display:flex;gap:10px;flex-wrap:wrap;margin:12px 0}
+.kpi .k{flex:1 1 120px;border:1px solid var(--line);border-radius:10px;background:var(--panel);padding:10px 12px;color:inherit;text-decoration:none}
+a.k:hover{border-color:var(--accent)}
+.kpi .v{font-size:22px;font-weight:800}.kpi .l{font-size:11px;color:var(--mut)}
+.st{display:inline-block;padding:2px 9px;border-radius:999px;font-size:11px;font-weight:700;border:1px solid var(--line);white-space:nowrap}
+.st.applied{color:var(--ok);background:rgba(52,211,153,.14)}
+.st.blocked{color:var(--cx-e7c66b);background:rgba(251,191,36,.12)}
+.st.refused{color:var(--cx-e7c66b);background:var(--panel)}
+.st.failed{color:var(--crit);background:rgba(251,113,133,.14)}
+.st.started{color:var(--cx-7cc4ff);background:rgba(96,165,250,.14)}
+.dec{font-weight:700;font-size:11.5px}.dec.Accepted{color:#6ea8ff}.dec.Mitigated{color:var(--ok)}.dec.Ignored{color:var(--mut)}
+td .mono,.dim{color:var(--mut)}
+.cond{font-family:var(--mono,ui-monospace,monospace);font-size:11px;color:var(--ink-2);white-space:pre-wrap;word-break:break-word;max-width:320px}
+#tbl th[data-k]{cursor:pointer;white-space:nowrap;user-select:none}#tbl th[data-k]:hover{color:var(--accent)}
+#tbl th .ar{font-size:10px;color:var(--accent);margin-left:3px}
+.flt{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin:0 0 8px}
+.flt select,.flt input{padding:5px 8px;border-radius:6px;border:1px solid var(--line);background:var(--bg-2);color:var(--ink);max-width:100%}
+.flt select{max-width:min(220px,58vw)}
+.bc{font-size:11.5px;white-space:normal;max-width:260px}
+details.bf summary{cursor:pointer;color:var(--accent);font-size:11px}
+details.bf pre{font-size:10.5px;max-width:360px;white-space:pre-wrap;word-break:break-word;color:var(--ink-2)}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header class="top">
+    <div class="logo"><span class="hcrest brand" role="img" aria-label="navi Ensemble"></span></div>
+    <h1>Recast Log <small>NAVI ENSEMBLE · EVERY RECAST &amp; ACCEPT ACTION</small></h1>
+    <div class="meta"><a class="btn ghost sm" href="/agents/recast/page.html">🎚️ Recast &amp; Accept</a> <a class="btn ghost sm" href="/web/tags-log.html">🏷️ Tagging log</a></div>
+  </header>
+  <p class="sub" style="margin:14px 0 0">A durable, append-only record of every Recast and Accept rule action the Ensemble took — one row per action: when, which specialist (<b>recast</b> · <b>exproute</b>), what it did (<b>create</b> · <b>enable</b> · <b>disable</b> · <b>expiry</b> · <b>update</b> · <b>delete</b> · <b>sync</b>), the rule, what it means on every page (<span class="dec Mitigated">Mitigated</span> = recast · <span class="dec Accepted">Accepted</span> = accept · <span class="dec Ignored">Ignored</span> = recast to info), what the operator pointed at, the exact filter, the expiry, the <b>justification</b>, the open findings it covered when it was previewed, and the result. An update or delete keeps <b>the rule as it was before</b>, so a deleted rule can be re-created from here. <span class="st refused">refused</span> rows failed validation and <span class="st blocked">blocked</span> rows hit the write gate — neither was sent to Tenable.</p>
+  <div class="kpi" id="kpi"></div>
+  <div class="flt">
+    <label class="sub">Specialist <select id="fAgent"><option value="">(any)</option></select></label>
+    <label class="sub">Action <select id="fOp"><option value="">(any)</option></select></label>
+    <label class="sub">Decision <select id="fDec"><option value="">(any)</option></select></label>
+    <label class="sub">Result <select id="fResult"><option value="">(any)</option></select></label>
+    <label class="sub">From <input id="fFrom" type="date"></label>
+    <label class="sub">To <input id="fTo" type="date"></label>
+    <input id="fQ" placeholder="rule name / id / target / filter / justification…" style="flex:1;min-width:200px">
+    <button class="btn ghost sm" id="reset">✕ Clear filters</button>
+    <button class="btn ghost sm" id="refresh">↻ Refresh</button>
+    <button class="btn ghost sm" id="exportCsv" title="Download the rows matching the filters as CSV">⬇ Export CSV</button>
+  </div>
+  <p class="sub" id="fCount" style="margin:0 0 6px"></p>
+  <div id="flash" class="flash"></div>
+  <div style="overflow-x:auto">
+  <table id="tbl" class="norsz" style="table-layout:auto;width:100%"><thead><tr>
+    <th data-k="ts">When</th><th data-k="agent">Specialist</th><th data-k="op">Action</th><th data-k="rule_name">Rule</th>
+    <th data-k="decision">Decision</th><th>Filter</th><th data-k="target">Target</th><th data-k="expires_at">Expires</th>
+    <th data-k="comment">Justification</th><th data-k="coverage_findings">Covered</th><th data-k="result">Result</th><th>navi</th></tr></thead>
+    <tbody><tr><td colspan="12" class="sub">loading…</td></tr></tbody></table></div>
+  <footer>Recast Log · stored next to the Tagging log (<span class="mono">tag_jobs.db</span> · <span class="mono">recast_log</span>, append-only) · survives restarts · read-only page</footer>
+</div>
+<script src="/static/brand.js"></script>
+<script src="/static/console.js"></script>
+<script>
+const API=agentApi('recast');
+let ROWS=[], TOTAL=0, LIMIT=5000, SORT={k:'ts',dir:-1};
+const N=n=>Number(n||0).toLocaleString();
+const ts=t=>t?new Date(t*1000).toLocaleString():'—';
+const P=new URLSearchParams(location.search);
+const OPL={create:'➕ create',enable:'⏵ enable',disable:'⏸ disable',expiry:'📅 expiry',update:'✎ update',delete:'🗑 delete',sync:'↻ sync'};
+function filters(){ const f={agent:fAgent.value,op:fOp.value,decision:fDec.value,result:fResult.value,q:fQ.value.trim()};
+  if(fFrom.value) f.since=new Date(fFrom.value+'T00:00:00').getTime()/1000;
+  if(fTo.value) f.until=new Date(fTo.value+'T00:00:00').getTime()/1000+86400;
+  if(P.get('rule_id')) f.rule_id=P.get('rule_id');
+  return f; }
+const fv=v=>(v==null||v==='')?'__none':String(v);
+function fillSel(sel, list, cur, label){ const o=['<option value="">(any)</option>'].concat((list||[]).map(x=>
+  '<option value="'+esc(fv(x.v))+'">'+esc(label?label(x.v):(x.v||'(none)'))+' ('+N(x.n)+')</option>'));
+  if(cur && !(list||[]).some(x=>fv(x.v)===cur)) o.push('<option value="'+esc(cur)+'">'+esc(cur==='__none'?'(none)':cur)+' (0)</option>');
+  sel.innerHTML=o.join(''); sel.value=cur||''; }
+function sv(r,k){ if(k==='ts') return +r.ts||0; if(k==='coverage_findings') return +r.coverage_findings||0;
+  return String(r[k]==null?'':r[k]).toLowerCase(); }
+function prettyBefore(b){ try{ const o=JSON.parse(b); const keep={}; ['rule_id','rule_name','resource_type','action','severity','expires_at','comment','status','filter'].forEach(k=>{ if(o[k]!=null&&o[k]!=='') keep[k]=o[k]; }); return JSON.stringify(keep,null,1); }catch(e){ return b; } }
+function render(){
+  const k=SORT.k,d=SORT.dir; const v=ROWS.slice().sort((a,b)=>{ const x=sv(a,k),y=sv(b,k); return x<y?-d:x>y?d:(b.id-a.id); });
+  document.querySelectorAll('#tbl th[data-k]').forEach(th=>{ const a=th.querySelector('.ar'); if(a) a.remove();
+    if(th.dataset.k===k) th.insertAdjacentHTML('beforeend','<span class="ar">'+(d>0?'▲':'▼')+'</span>'); });
+  document.getElementById('fCount').textContent=N(TOTAL)+' action(s) match'+(TOTAL>ROWS.length?' — showing the newest '+N(ROWS.length)+' (narrow the filters, or ⬇ Export CSV for all)':'')+(P.get('rule_id')?' · one rule\'s history':'')+'.';
+  document.querySelector('#tbl tbody').innerHTML = v.length ? v.map(r=>`<tr>
+    <td class="dim" style="font-size:11px;white-space:nowrap">${esc(ts(r.ts))}</td><td>${esc(r.agent||'')}</td>
+    <td style="white-space:nowrap">${esc(OPL[r.op]||r.op||'')}</td>
+    <td>${r.rule_name?'<b>'+esc(r.rule_name)+'</b>':'<span class="dim">—</span>'}${r.rule_id?'<div class="dim mono" style="font-size:10.5px"><a href="?rule_id='+encodeURIComponent(r.rule_id)+'" title="This rule\'s history" style="color:var(--accent)">'+esc(r.rule_id)+'</a></div>':''}
+      ${r.action?'<div class="dim" style="font-size:11px">'+esc(r.resource_type||'')+' · '+esc(r.action)+(r.action==='RECAST'&&r.severity?' → '+esc(r.severity):'')+'</div>':''}
+      ${r.before?'<details class="bf"><summary>rule before</summary><pre>'+esc(prettyBefore(r.before))+'</pre></details>':''}</td>
+    <td>${r.decision?'<span class="dec '+esc(r.decision)+'">'+esc(r.decision)+'</span>':'<span class="dim">—</span>'}</td>
+    <td class="cond">${esc(r.conditions||'')}</td>
+    <td class="bc">${r.target?esc(r.target):'<span class="dim">—</span>'}</td>
+    <td class="mono" style="font-size:11px;white-space:nowrap">${r.expires_at?esc(String(r.expires_at).slice(0,10)):'<span class="dim">—</span>'}</td>
+    <td class="bc">${r.comment?esc(r.comment):'<span class="dim">—</span>'}${r.false_positive==='true'?'<div class="dim">false positive</div>':''}</td>
+    <td style="white-space:nowrap">${r.coverage_findings!=null?'<b>'+N(r.coverage_findings)+'</b> findings<div class="dim" style="font-size:11px">'+N(r.coverage_assets)+' assets</div>':'<span class="dim">—</span>'}</td>
+    <td><span class="st ${esc(r.result||'')}">${esc(r.result||'')}</span></td>
+    <td style="font-size:11px;color:var(--mut);white-space:normal;max-width:260px">${esc((r.message||'').slice(0,220))}</td></tr>`).join('')
+    : '<tr><td colspan="12" class="sub">'+(TOTAL||Object.values(filters()).some(x=>x)?'No actions match the filters.':'No Recast or Accept actions yet. Create a rule on <a href="/agents/recast/page.html">Recast &amp; Accept</a> or with ⚖ Rule on <a href="/agents/exproute/page.html">Exposure Routes</a> and it appears here.')+'</td></tr>';
+}
+function kpis(fc){ const R={}, O={}; (fc.result||[]).forEach(x=>R[x.v]=x.n); (fc.op||[]).forEach(x=>O[x.v]=x.n);
+  const tot=Object.values(R).reduce((a,b)=>a+b,0);
+  const card=(v,l,key,val)=>`<a class="k" href="#" data-key="${esc(key)}" data-val="${esc(val)}"><div class="v">${N(v)}</div><div class="l">${esc(l)}</div></a>`;
+  document.getElementById('kpi').innerHTML=card(tot,'actions in the Recast log','','')+card(R.applied,'applied in Tenable','result','applied')
+    +card(O.create,'rules created','op','create')+card((O.disable||0)+(O.delete||0),'disabled or deleted','op','disable')
+    +card(O.expiry,'expiry changes','op','expiry')+card((R.refused||0)+(R.blocked||0),'refused or blocked (not sent)','result','refused')+card(R.failed,'failed','result','failed');
+  document.querySelectorAll('#kpi a[data-key]').forEach(a=>a.onclick=e=>{ e.preventDefault();
+    ['fAgent','fOp','fDec','fResult'].forEach(id=>document.getElementById(id).value='');
+    if(a.dataset.key==='result') fResult.value=a.dataset.val; else if(a.dataset.key==='op') fOp.value=a.dataset.val; load(); }); }
+let LOADING=0;
+async function load(){
+  const my=++LOADING; let o;
+  try{ o=await API.post('log',Object.assign({limit:LIMIT},filters())); }catch(e){ flash('flash','✗ '+esc(e.message),'crit'); return; }
+  if(my!==LOADING) return;
+  if(!o||!o.ok){ flash('flash','✗ '+esc((o&&o.error)||'could not read the Recast log'),'crit'); return; }
+  flashClear('flash'); ROWS=o.rows||[]; TOTAL=o.total||0; const fc=o.facets||{};
+  fillSel(fAgent,fc.agent,fAgent.value); fillSel(fOp,fc.op,fOp.value); fillSel(fDec,fc.decision,fDec.value); fillSel(fResult,fc.result,fResult.value);
+  kpis(fc); render();
+}
+document.querySelectorAll('#tbl th[data-k]').forEach(th=>th.onclick=()=>{ const k=th.dataset.k;
+  SORT=SORT.k===k?{k,dir:-SORT.dir}:{k,dir:(k==='ts'||k==='coverage_findings')?-1:1}; render(); });
+['fAgent','fOp','fDec','fResult','fFrom','fTo'].forEach(id=>document.getElementById(id).onchange=load);
+let qt=null; fQ.oninput=()=>{ clearTimeout(qt); qt=setTimeout(load,300); };
+document.getElementById('refresh').onclick=load;
+document.getElementById('reset').onclick=()=>{ ['fAgent','fOp','fDec','fResult','fFrom','fTo','fQ'].forEach(id=>document.getElementById(id).value=''); history.replaceState(null,'',location.pathname); P.delete('rule_id'); load(); };
+document.getElementById('exportCsv').onclick=()=>hExport(()=>API.post('log_export',Object.assign({refresh:true},filters())),'recast-log');
+/* deep links: ?rule_id=… (one rule's history), ?op=…, ?result=…, ?agent=…, ?q=… */
+(function(){ const pre=(sel,k)=>{ const v=P.get(k); if(v!=null){ sel.innerHTML='<option value="">(any)</option><option value="'+esc(v)+'">'+esc(v||'(none)')+'</option>'; sel.value=v; } };
+  pre(fAgent,'agent'); pre(fOp,'op'); pre(fResult,'result'); pre(fDec,'decision'); if(P.get('q')) fQ.value=P.get('q'); })();
+load();
+</script>
+</body>
+</html>

@@ -24,7 +24,7 @@
 
   <section class="card" id="zipCard" style="display:none" data-nav="Plugin coverage" data-nav-icon="🧩">
     <h2 style="margin:0 0 2px;font-size:17px">🧩 Plugin coverage — is every open finding owned?</h2>
-    <p class="sub" style="margin:0">Every open, non-info finding is zipped to its plugin's <b>route</b> and the <b>paths</b> that plugin was found at on that asset — 1:1 or many-to-many. A finding is <b>owned</b> when its asset carries an <span class="tagval">Owner</span> tag for that route <i>or</i> one of those paths; <b>decided</b> when it carries Ignored / Accepted / Mitigated instead.</p>
+    <p class="sub" style="margin:0">Every open, non-info finding is zipped to its plugin's <b>route</b> and the <b>paths</b> that plugin was found at on that asset — 1:1 or many-to-many. A finding is <b>owned</b> when its asset carries an <span class="tagval">Owner</span> tag for that route <i>or</i> one of those paths; <b>decided</b> when it carries a decision instead — from Tenable first (<b>Mitigated</b> = recast, <b>Accepted</b> = an Accept rule, <b>Ignored</b> = recast down to info; <a href="/agents/recast/page.html">🎚️ Recast &amp; Accept</a>), else an Ignored / Accepted / Mitigated Owner tag on its route or a path.</p>
     <div id="zipSrc" class="sub" style="font-size:11.5px;margin-top:4px"></div>
     <div id="zipKpi" style="margin-top:6px"></div>
     <div style="display:flex;gap:16px;flex-wrap:wrap;margin-top:10px">
@@ -64,6 +64,23 @@
       <button class="btn run sm" id="qaTag">🏷️ Tag owner</button>
       <button class="btn ghost sm" id="qaSkip">Skip</button></div>
     <div id="qaFlash" class="flash"></div>
+  </section>
+
+  <section class="card" id="ruleCard" style="display:none;border:1px solid #6ea8ff">
+    <div class="toolbar" style="margin:0"><div><h2 style="margin:0">⚖ Recast / Accept rule <span class="sub" id="rcScope"></span></h2>
+      <p class="sub" style="margin:2px 0 0" id="rcName"></p></div>
+      <a class="btn ghost sm" id="rcMore" href="/agents/recast/page.html" style="margin-left:auto" title="Open Recast &amp; Accept with this route/path pre-filled">More options ↗</a>
+      <button class="btn ghost sm" id="rcClose">✕</button></div>
+    <p class="sub" style="margin:6px 0 0">A Tenable rule instead of (or as well as) an Owner tag: <b>Accept</b> marks the findings on this route/path as accepted risk; <b>Recast</b> changes their severity. A route's rule lists every plugin on the route; a path's rule lists the plugins found at it on the IPs it was found on. In a tag view only that tag's assets (by IP) are in the rule.</p>
+    <div class="toolbar" style="margin-top:8px;gap:8px;flex-wrap:wrap">
+      <select id="rcAction" class="fld"><option value="ACCEPT">Accept risk</option><option value="RECAST">Recast severity</option></select>
+      <select id="rcSev" class="fld" style="display:none"><option>LOW</option><option>NONE</option><option>MEDIUM</option><option>HIGH</option><option>CRITICAL</option></select>
+      <label class="sub">Expires <input id="rcExp" type="date" class="fld"></label>
+      <label class="sub"><input id="rcFp" type="checkbox"> false positive</label></div>
+    <textarea id="rcComment" rows="2" class="fld" style="width:100%;box-sizing:border-box;margin-top:6px" placeholder="Justification — required to accept a risk (e.g. isolated lab hosts; compensating WAF control)"></textarea>
+    <div class="toolbar" style="margin-top:8px"><button class="btn run sm" id="rcPreview">▶ Preview</button><button class="btn sm" id="rcCreate" disabled>⚖ Create rule</button></div>
+    <div id="rcFlash" class="flash"></div>
+    <div id="rcOut" class="sub mono" style="white-space:pre-wrap;font-size:11px"></div>
   </section>
 
   <section class="card" id="coverCard" style="display:none" data-nav="Ownership coverage" data-nav-icon="🍩">
@@ -192,8 +209,8 @@ function zipRender(){
        : 'computed from navi.db — run ⚡ Optimize in Settings to build the index (faster on large estates; it goes stale when routes or paths are rebuilt)');
   renderGlance('zipKpi', [
     {title:'Findings', t:'Open, non-info findings (one per plugin × asset). Fixed and info findings are not counted.',
-     hero:{v:pc(f.owned,f.total)+'%', l:'open findings owned', u:`${N(f.owned)} of ${N(f.total)} · ${N(f.decided)} decided · ${N(f.unowned)} unowned · ${N(f.orphan)} unreachable`, sev:'ok'},
-     bar:[{label:'owned',value:f.owned||0,color:'ok'},{label:'decided',value:f.decided||0,color:'info'},{label:'unowned',value:f.unowned||0,color:'crit'},{label:'no route or path',value:f.orphan||0,color:'var(--mut)'}],
+     hero:{v:pc(f.owned,f.total)+'%', l:'open findings owned', u:`${N(f.owned)} of ${N(f.total)} · ${N(f.decided)} decided (${N(f.mitigated)} mitigated · ${N(f.accepted)} accepted · ${N(f.ignored)} ignored) · ${N(f.unowned)} unowned · ${N(f.orphan)} unreachable`, sev:'ok'},
+     bar:[{label:'owned',value:f.owned||0,color:'ok'},{label:'mitigated',value:f.mitigated||0,color:'s4'},{label:'accepted',value:f.accepted||0,color:'s6'},{label:'ignored',value:f.ignored||0,color:'var(--mut)'},{label:'unowned',value:f.unowned||0,color:'crit'},{label:'no route or path',value:f.orphan||0,color:'var(--mut)'}],
      chips:[{v:pc(a.closed,a.total)+'%', l:'assets closed', u:`${N(a.closed)} of ${N(a.total)} — every open finding has an owner`, sev:'info'},
             {v:N(a.ownerless), l:'Ownerless Risk — assets', u:'not one open finding owned or decided', sev:a.ownerless?'crit':'none'},
             {v:N(f.orphan), l:'findings no tag can reach', u:'no route and no path — rebuild routes (navi config update route)', sev:f.orphan?'high':'none',
@@ -204,20 +221,31 @@ function zipRender(){
      chips:[{v:N(lk.both), l:'findings reachable by route and path', sev:'info'},
             {v:N(lk.route_only), l:'by route only', u:'no path in its output', sev:'info'},
             {v:N(lk.path_only), l:'by path only', u:'plugin has no route', sev:lk.path_only?'med':'none'}]},
+    (()=>{ const R=ZIP.rules||{}, T=R.decisions||{}, src=R.source||'';
+      if(!src) return {title:'Decisions in Tenable', t:'Recast and Accept rules — sync them on Recast & Accept, or let navi record each finding\'s recast state on its next vulns sync.',
+        hero:{v:'—', l:'no Recast / Accept data in navi.db', u:'open Recast & Accept → ↻ Sync rules', sev:'none', href:'/agents/recast/page.html'}};
+      return {title:'Decisions in Tenable', t:'Accepted = an Accept rule · Mitigated = a Recast rule · Ignored = recast down to info. '+(src==='findings'
+          ?'Read from each finding (navi records its recast state from the export) — exactly what Tenable applied.'
+          :'Estimated from the active rules in navi.db (this navi.db\'s findings don\'t carry their recast state yet — sync vulns with a current navi). Recast-to-info findings can\'t be seen this way.'),
+        hero:{v:N((T.Accepted||0)+(T.Mitigated||0)+(T.Ignored||0)), l:'open findings decided in Tenable', u:(src==='findings'?'from the findings':'estimated from '+N(R.active)+' active rules')+' · counted whether or not they have an owner', sev:'info', href:'/agents/recast/page.html'},
+        bar:[{label:'mitigated (recast)',value:T.Mitigated||0,color:'s4'},{label:'accepted',value:T.Accepted||0,color:'s6'},{label:'ignored (recast to info)',value:T.Ignored||0,color:'var(--mut)'}],
+        chips:[{v:N(R.expiring_soon), l:'rules expiring in 30 days', sev:R.expiring_soon?'med':'none', href:'/agents/recast/page.html'},
+               {v:N(R.unevaluable_total), l:"rules navi.db can't evaluate", u:src==='rules'?'port or other conditions — not counted here':'not needed: findings carry the state', sev:(src==='rules'&&R.unevaluable_total)?'med':'none', href:'/agents/recast/page.html#secUneval'}]}; })(),
     {title:'Route ↔ path', t:'How routes and paths pair up through shared plugins.',
      hero:{v:N(ra.one_to_one), l:'1 : 1 route ↔ path pairs', u:`${N(ra.routes_many_paths)} routes span many paths · ${N(ra.paths_many_routes)} paths carry many routes`, sev:'info'},
      chips:[{v:N(ra.routes_no_path), l:'routes with no path', u:'only a route owner can cover them', sev:'info'},
             {v:N(ra.paths_no_route), l:'paths on no route', u:'need a direct path owner', sev:ra.paths_no_route?'med':'none'}]}
   ]);
-  const gapRow=(kind)=>x=>`<tr><td class="mono" style="font-size:11.5px;word-break:break-word">${kind==='path'?'<a href="#" class="zpath" data-zn="'+esc(x.name)+'" data-za="'+esc((x.routes||[])[0]||'')+'" title="Open this path — its assets, owners, 📧 email or 🛠 Remote Remediation">'+esc(x.name)+'</a>':esc(x.name)}</td><td><b>${N(x.closes)}</b></td><td>${N(x.assets)}</td><td>${kind==='route'?N(x.paths):(()=>{ const r=x.routes||[]; return r.length?'<span title="'+esc(r.join(', '))+'">'+esc(r.slice(0,3).join(', '))+(r.length>3?' <span class="sub">+'+N(r.length-3)+' more</span>':'')+'</span>':'<span class="sub">no route</span>'; })()}</td><td><button class="btn sm" data-zk="${kind}" data-zn="${esc(x.name)}">🏷 Tag owner</button></td></tr>`;
+  const gapRow=(kind)=>x=>`<tr><td class="mono" style="font-size:11.5px;word-break:break-word">${kind==='path'?'<a href="#" class="zpath" data-zn="'+esc(x.name)+'" data-za="'+esc((x.routes||[])[0]||'')+'" title="Open this path — its assets, owners, 📧 email or 🛠 Remote Remediation">'+esc(x.name)+'</a>':esc(x.name)}</td><td><b>${N(x.closes)}</b></td><td>${N(x.assets)}</td><td>${kind==='route'?N(x.paths):(()=>{ const r=x.routes||[]; return r.length?'<span title="'+esc(r.join(', '))+'">'+esc(r.slice(0,3).join(', '))+(r.length>3?' <span class="sub">+'+N(r.length-3)+' more</span>':'')+'</span>':'<span class="sub">no route</span>'; })()}</td><td style="white-space:nowrap"><button class="btn sm" data-zk="${kind}" data-zn="${esc(x.name)}">🏷 Tag owner</button> <button class="btn ghost sm" data-rk="${kind}" data-rn="${esc(x.name)}" title="Accept the risk or recast the severity of this ${kind}'s findings with a Tenable rule (gated)">⚖ Rule</button></td></tr>`;
   const none=c=>`<tr><td colspan="${c}" class="sub">Nothing left to close here.</td></tr>`;
   document.querySelector('#zipRoutes tbody').innerHTML=(ZIP.gap_routes||[]).length?ZIP.gap_routes.map(gapRow('route')).join(''):none(5);
   document.querySelector('#zipPaths tbody').innerHTML=(ZIP.gap_paths||[]).length?ZIP.gap_paths.map(gapRow('path')).join(''):none(5);
   document.querySelectorAll('#zipRoutes [data-zk],#zipPaths [data-zk]').forEach(b=>b.onclick=()=>showQuickAssign([{kind:b.dataset.zk,name:b.dataset.zn}]));
+  document.querySelectorAll('#zipRoutes [data-rk],#zipPaths [data-rk]').forEach(b=>b.onclick=()=>openRule(b.dataset.rk,b.dataset.rn));
   document.querySelectorAll('#zipPaths .zpath').forEach(a=>a.onclick=e=>{ e.preventDefault(); openPathDetail(a.dataset.zn, a.dataset.za); });
   const rows=ZIP.top_plugins||[], ST={decided:'b-appr',partial:'b-planned',unowned:'b-err',unrouted:'b-pending'}, SVC={critical:'var(--crit)',high:'var(--high)',medium:'var(--med)',low:'var(--low)'};
   document.getElementById('zipPlugCount').textContent='('+N(rows.length)+((pl.total-pl.owned)>rows.length?' of '+N(pl.total-pl.owned)+' — the '+N(ZIP.top_limit)+' with the most open findings':'')+')';
-  hPageReset('zipPlugins'); hPaginate('zipPlugins', rows, r=>`<tr><td><span class="mono">${esc(r.plugin_id)}</span> ${esc(r.name||'')}</td><td>${r.severity?'<b style="color:'+(SVC[r.severity]||'var(--ink-3)')+'">'+esc(r.severity)+'</b>':'—'}</td><td>${r.route?esc(r.route):'<span class="sub">no route</span>'}</td><td>${N(r.paths)}</td><td><b>${N(r.open)}</b> / ${N(r.findings)}</td><td><span class="badge ${ST[r.status]||''}">${esc(r.status)}</span></td></tr>`,
+  hPageReset('zipPlugins'); hPaginate('zipPlugins', rows, r=>`<tr><td><span class="mono">${esc(r.plugin_id)}</span> ${esc(r.name||'')}</td><td>${r.severity?'<b style="color:'+(SVC[r.severity]||'var(--ink-3)')+'">'+esc(r.severity)+'</b>':'—'}</td><td>${r.route?esc(r.route):'<span class="sub">no route</span>'}</td><td>${N(r.paths)}</td><td><b>${N(r.open)}</b> / ${N(r.findings)}</td><td><span class="badge ${ST[r.status]||''}">${esc(r.status)}</span> ${recastLink({plugin_id:r.plugin_id,plugin_name:r.name||'',source:'Exposure Routes'},'⚖')}</td></tr>`,
     {empty:'<tr><td colspan="6" class="sub">Every plugin is fully owned. 🎉</td></tr>'});
   setNavCount('zipCard', pc(f.owned,f.total)+'% owned');
 }
@@ -299,7 +327,7 @@ function renderMetrics(){
     {title:'Ownership', t:'Routes and paths are how plugins get assigned. A finding is owned when its asset carries an Owner tag for the plugin\'s route or a path it was found at; a route or path is covered when every finding on it is owned, whichever tag owns it. Open, non-info findings only.',
      hero:ZIP?{v:pc((ZIP.findings||{}).owned,(ZIP.findings||{}).total)+'%', l:'open findings owned', u:`${N((ZIP.findings||{}).owned)} of ${N((ZIP.findings||{}).total)} · ${N((ZIP.plugins||{}).owned)} of ${N((ZIP.plugins||{}).total)} plugins fully owned`, sev:'ok', href:'#zipCard'}
              :{v:dash(pc(k.routes_owned,k.routes)+'%'), l:'routes fully owned', u:S?`${N(k.routes_owned)} owned · ${N(k.routes_partial)} partial · ${N(k.routes_unowned)} none`:'', sev:'ok', href:'#snkCard'},
-     bar:ZIP?[{label:'owned',value:(ZIP.findings||{}).owned||0,color:'ok'},{label:'decided',value:(ZIP.findings||{}).decided||0,color:'info'},{label:'unowned',value:(ZIP.findings||{}).unowned||0,color:'crit'},{label:'no route or path',value:(ZIP.findings||{}).orphan||0,color:'var(--mut)'}]:(S?st('routes'):null),
+     bar:ZIP?[{label:'owned',value:(ZIP.findings||{}).owned||0,color:'ok'},{label:'mitigated',value:(ZIP.findings||{}).mitigated||0,color:'s4'},{label:'accepted',value:(ZIP.findings||{}).accepted||0,color:'s6'},{label:'ignored',value:(ZIP.findings||{}).ignored||0,color:'var(--mut)'},{label:'unowned',value:(ZIP.findings||{}).unowned||0,color:'crit'},{label:'no route or path',value:(ZIP.findings||{}).orphan||0,color:'var(--mut)'}]:(S?st('routes'):null),
      chips:[{v:dash(pc(k.routes_owned,k.routes)+'%'), l:'routes covered', u:S?`${N(k.routes_owned)} fully · ${N(k.routes_partial)} partial · ${N(k.routes_unowned)} none · ${N(k.routes_assigned)} assigned directly`:'', sev:'ok', href:'#snkCard',
              t:'A route is covered when every open finding on it is owned — by its own Owner tag or by tags on the paths those findings sit at. "Assigned directly" = routes with an Owner tag of their own.'},
             {v:dash(pc(k.paths_owned,k.paths)+'%'), l:'paths covered', u:S?`${N(k.paths_owned)} fully · ${N(k.paths_partial)} partial · ${N(k.paths_via_route)} through their route · ${N(k.paths_assigned)} assigned directly`:'', sev:'ok', href:'#secMap',
@@ -401,6 +429,7 @@ async function interpret(){ const prompt=document.getElementById('prompt').value
   MAP=o.mappings||[];
   if(MAP.length){
     if(o.truncated) flash('mapFlash','⚠ Assigned '+MAP.length+' so far — the batch was large and the model’s reply was cut off. Apply these, then run the same prompt again to assign the rest.','warn');
+    else if(o.warning) flash('mapFlash','⚠ The model couldn’t map owners ('+esc(o.warning)+') — showing the dispositions and recasts parsed without it.','warn');
     else flashClear('mapFlash');
   }
   else flash('mapFlash','No mappings matched. '+esc((o.rejected||[]).slice(0,4).join('; ')||'Name routes/paths and owners more explicitly.'),'warn');
@@ -409,9 +438,11 @@ async function interpret(){ const prompt=document.getElementById('prompt').value
 function renderMap(){ document.getElementById('applyAll').style.display=MAP.length?'inline-block':'none';
   document.getElementById('mapCount').textContent=MAP.length?MAP.length+' mapping(s)':'';
   hPageReset('mapTbl'); hPaginate('mapTbl', MAP, m=>{const tv=(m.match+': '+m.owner);const B=tagBadge('Owner',tv,m._st);
-    return `<tr><td><span class="chip">${esc(m.kind)}</span></td><td class="mono" style="font-size:11px;word-break:break-word">${esc(m.match)}</td><td><span class="tagval">Owner : ${esc(tv)}</span></td><td>${esc(m.scope||'')}</td><td><span class="badge ${B.cls}">${B.label}</span></td><td>${B.done?'':`<button class="btn sm" data-m="${esc(m.match+'|'+m.owner)}">🏷️ Tag</button>`}</td></tr>`;},
+    if(m.rule) return `<tr><td><span class="chip">${esc(m.kind)}</span></td><td class="mono" style="font-size:11px;word-break:break-word">${esc(m.match)}</td><td><b style="color:var(--med,#e7c66b)">⚖ ${esc(m.owner)}</b> <span class="sub">Tenable rule</span></td><td>${esc(m.scope||'')}</td><td><span class="badge">${m._st==='applied'?'created':'draft'}</span></td><td>${m._st==='applied'?'':`<button class="btn sm" data-r="${esc(m.match)}" data-rk="${esc(m.kind)}" data-sev="${esc(m.rule.severity||'')}">⚖ Rule…</button>`}</td></tr>`;
+    return `<tr><td><span class="chip">${esc(m.kind)}</span></td><td class="mono" style="font-size:11px;word-break:break-word">${esc(m.match)}</td><td><span class="tagval">Owner : ${esc(tv)}</span></td><td>${esc(m.scope||'')}</td><td><span class="badge ${B.cls}">${B.label}</span></td><td style="white-space:nowrap">${B.done?'':`<button class="btn sm" data-m="${esc(m.match+'|'+m.owner)}">🏷️ Tag</button>`}${m.rule_ok?` <button class="btn ghost sm" data-r="${esc(m.match)}" data-rk="${esc(m.kind)}" data-sev="" title="Also (or instead) create a Tenable Accept rule for this ${esc(m.kind)}">⚖ Accept rule…</button>`:''}</td></tr>`;},
     {cols:6, empty:'<tr><td colspan="6" class="sub">Ask for a mapping to preview…</td></tr>',
-     wire:tb=>{ tb.querySelectorAll('button[data-m]').forEach(b=>b.onclick=()=>{ const idx=MAP.findIndex(x=>(x.match+'|'+x.owner)===b.dataset.m); if(idx>=0)applyOne(idx); }); }});
+     wire:tb=>{ tb.querySelectorAll('button[data-m]').forEach(b=>b.onclick=()=>{ const idx=MAP.findIndex(x=>(x.match+'|'+x.owner)===b.dataset.m); if(idx>=0)applyOne(idx); });
+       tb.querySelectorAll('button[data-r]').forEach(b=>b.onclick=()=>openRule(b.dataset.rk,b.dataset.r,b.dataset.sev?'RECAST':'ACCEPT',b.dataset.sev)); }});
 }
 // Wait for the queued Owner-tag jobs (same background worker + Tagging log as every
 // other agent) so this page shows the REAL outcome instead of just "queued".
@@ -446,7 +477,7 @@ async function applyOne(i){ const m=MAP[i]; if(!m||m._st==='queued'||m._st==='ap
 }
 async function applyAll(){ if(!MAP.length)return;
   await testRunStatus();
-  { const todo=MAP.filter(m=>!(m._st==='applied'||m._st==='queued'||tagApplied('Owner',m.match+': '+m.owner))); if(!todo.length)return;
+  { const todo=MAP.filter(m=>!m.rule&&!(m._st==='applied'||m._st==='queued'||tagApplied('Owner',m.match+': '+m.owner))); if(!todo.length)return;
     const ns=todo.map(m=>_assetsOn(m.kind,m.match)), known=ns.every(n=>n!=null), tot=ns.reduce((a,n)=>a+(n||0),0);
     if(!confirm('Tag '+todo.length+' '+tagCat('Owner')+' tag'+(todo.length===1?'':'s')+' on '+(known?tot+' asset-tag pair'+(tot===1?'':'s'):'every asset')+' across '+todo.length+' route/path selector'+(todo.length===1?'':'s')+'?\n\n'
       +todo.slice(0,12).map((m,k)=>'• '+tagCat('Owner')+' : '+m.match+': '+m.owner+' ('+(ns[k]!=null?ns[k]+' asset'+(ns[k]===1?'':'s'):m.kind)+')').join('\n')+(todo.length>12?'\n• … +'+(todo.length-12)+' more':'')+SCOPE_NOTE()+GATE_NOTE())) return; }
@@ -456,7 +487,7 @@ async function applyAll(){ if(!MAP.length)return;
   const lock=()=>{ if(btn){ btn.disabled=true; btn.textContent='⏳ Sending…'; btn.style.opacity='.6'; btn.style.transform='translateY(1px)'; btn.style.cursor='default'; } };
   const reset=()=>{ if(btn){ btn.disabled=false; btn.textContent=lbl; btn.style.opacity=''; btn.style.transform=''; btn.style.cursor=''; } };
   lock(); const ids=[]; let q=0;
-  for(let i=0;i<MAP.length;i++){ const m=MAP[i]; if(m._st==='applied'||m._st==='queued'||tagApplied('Owner',m.match+': '+m.owner))continue;
+  for(let i=0;i<MAP.length;i++){ const m=MAP[i]; if(m.rule||m._st==='applied'||m._st==='queued'||tagApplied('Owner',m.match+': '+m.owner))continue;
     flash('mapFlash','<span class="spin"></span> queueing '+(i+1)+'/'+MAP.length+'…','run'); if(i===0)scroll();
     try{ const o=await API.post('apply',{owner:m.owner,app:m.match,route_id:m.route_id,path:m.path,confirm:true}); if(o.ok||o.queued||o.warning){q++;m._st='queued';const jid=o.job_id||(o.result&&o.result.job_id);if(jid!=null)ids.push(jid);} }catch(e){}
   }
@@ -472,6 +503,36 @@ async function applyAll(){ if(!MAP.length)return;
   scroll(); reset();
   renderMap();
 }
+/* ===== ⚖ Recast / Accept rule for one route or path (gated; created through navi action recast) ===== */
+let RC=null;
+function openRule(kind,name,action,sev){ RC={kind,name,preview:null}; const c=document.getElementById('ruleCard'); c.style.display='block';
+  document.getElementById('rcName').innerHTML=esc(kind)+' <b>'+esc(name)+'</b>';
+  document.getElementById('rcScope').textContent=tagScope()?'· tag '+tagScopeLabel():'';
+  document.getElementById('rcMore').href='/agents/recast/page.html?'+kind+'='+encodeURIComponent(name);
+  rcAction.value=action||'ACCEPT'; rcSev.value=sev||'LOW'; rcSev.style.display=rcAction.value==='RECAST'?'':'none';
+  if(!rcExp.value){ const d=new Date(Date.now()+90*864e5); rcExp.value=d.toISOString().slice(0,10); }
+  rcCreate.disabled=true; document.getElementById('rcOut').textContent=''; flashClear('rcFlash');
+  c.scrollIntoView({behavior:'smooth',block:'center'}); }
+function rcBody(){ return {kind:RC.kind,name:RC.name,action:rcAction.value,severity:rcAction.value==='RECAST'?rcSev.value:null,
+  expires_at:rcExp.value||null,comment:rcComment.value.trim(),false_positive:rcFp.checked?true:null}; }
+['rcAction','rcSev','rcExp','rcComment','rcFp'].forEach(id=>document.getElementById(id).addEventListener('input',()=>{ if(RC)RC.preview=null; rcCreate.disabled=true;
+  rcSev.style.display=rcAction.value==='RECAST'?'':'none'; }));
+document.getElementById('rcClose').onclick=()=>{ document.getElementById('ruleCard').style.display='none'; RC=null; };
+document.getElementById('rcPreview').onclick=async()=>{ if(!RC) return; flash('rcFlash','<span class="spin"></span> resolving the rule against navi.db…','run');
+  let o; try{ o=await API.post('rule_preview',rcBody()); }catch(e){ o={ok:false,error:e.message}; }
+  if(!o||!o.ok){ flash('rcFlash','✗ '+esc((o&&(o.error||o.message))||'failed'),'crit'); return; }
+  RC.preview=o; const im=o.impact||{};
+  document.getElementById('rcOut').textContent=(o.conditions||[]).join('\n')+((o.notes||[]).length?'\n\n'+o.notes.join(' · '):'');
+  if((o.problems||[]).length){ flash('rcFlash','✗ '+o.problems.map(esc).join('<br>'),'crit'); rcCreate.disabled=true; return; }
+  flash('rcFlash',(im.ok?'Covers <b>'+N0(im.findings)+'</b> open findings on <b>'+N0(im.assets)+'</b> assets in navi.db.':esc(im.reason||''))+' Review, then ⚖ Create rule.','ok'); rcCreate.disabled=false; };
+document.getElementById('rcCreate').onclick=async()=>{ if(!RC||!RC.preview) return; const s=RC.preview.spec||{}, im=RC.preview.impact||{};
+  if(!confirm('Create this '+(s.action==='RECAST'?'Recast → '+s.severity:'Accept')+' rule in Tenable VM?\n\n'+s.rule_name+'\nExpires: '+(s.expires_at||'never')+(s.comment?'\nJustification: '+s.comment:'')
+    +(im.ok?'\n\nCovers '+im.findings+' open findings on '+im.assets+' assets in navi.db.':'')+SCOPE_NOTE()+GATE_NOTE())) return;
+  rcCreate.disabled=true; flash('rcFlash','<span class="spin"></span> sending to navi…','run');
+  let o; try{ o=await API.post('apply_rule',{...rcBody(),confirm:true}); }catch(e){ o={ok:false,error:e.message}; }
+  if(o&&o.ok){ MAP.forEach(m=>{ if(m.rule&&m.match===RC.name) m._st='applied'; }); try{ renderMap(); }catch(e){}
+    flash('rcFlash','✓ Rule created'+(o.rule_id?' ('+esc(o.rule_id)+')':'')+' — in the <a href="/web/recast-log.html">Recast log</a> and <a href="/agents/recast/page.html">Recast &amp; Accept</a>. navi wrote it to navi.db: press <b>▶ Run</b> to see its findings as decided.','ok'); }
+  else { rcCreate.disabled=false; flash('rcFlash','✗ '+esc((o&&(o.error||o.message))||'failed'),'crit'); } };
 document.getElementById('load').onclick=()=>load();
 document.getElementById('ownersRefresh').onclick=()=>load({refresh_owners:true});
 document.getElementById('ownerQ').addEventListener('input',()=>{_up=0;_gp=0;renderOwners();});

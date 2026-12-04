@@ -167,21 +167,35 @@ def _route_members(db_path=None, scope=None) -> dict:
     return out
 
 
-def _finding_members(db_path=None, scope=None) -> dict:
+def _finding_members(db_path=None, scope=None, tdec=None) -> dict:
     """uuid -> {(route app or None, (paths…)): open findings} — build 498: the asset's OPEN,
     NON-INFO findings (one per plugin) grouped by the route their plugin is on and the paths it
     was found at there, from the route / path / plugin index (core/hx_rpp, the same rows
     Exposure Routes uses; straight from navi.db when the index is stale). Routes and paths are
     how plugins get ASSIGNED; ownership is counted on these findings."""
-    from core import hx_rpp
+    from core import hx_rpp, recast as _rc
+    import itertools
     out = {}
     fs, ps = _sc(scope, "asset_uuid")
-    for _pid, au, app, pths in hx_rpp.iter_findings(db_path, fs, ps, budget="job"):
+    # Tenable's own decisions (core/recast: Accepted / Mitigated = recast / Ignored = recast to info),
+    # per group: tdec[uuid][(route, paths)] = {decision: findings}. Recast-to-info findings are added
+    # back (every non-info filter drops them) — they count on the surface, as Ignored.
+    try:
+        dec = _rc.decisions(db_path)
+    except Exception:
+        dec = None
+    extra = _rc.ignored_findings(db_path, fs, ps) if dec else ()
+    for _pid, au, app, pths in itertools.chain(hx_rpp.iter_findings(db_path, fs, ps, budget="job"), extra):
         if not au:
             continue
         g = out.setdefault(au, {})
         k = (app, tuple(pths))
         g[k] = g.get(k, 0) + 1
+        if dec and tdec is not None:
+            d = dec.kind(_pid, au)
+            if d:
+                t = tdec.setdefault(au, {}).setdefault(k, {})
+                t[d] = t.get(d, 0) + 1
     return out
 
 
@@ -264,7 +278,7 @@ def _is_crown(a):
     return _crown.is_crown(a.get("acr"))
 
 
-def _asset_ownership(a, groups):
+def _asset_ownership(a, groups, tdec=None):
     """Compute the ownership picture for ONE asset from its tags + its open findings grouped by
     route and paths (`groups`, from _finding_members)."""
     tm = a.get("_tagmap", {})
@@ -318,12 +332,18 @@ def _asset_ownership(a, groups):
         if any(x in owned_names for x in names):
             owned += n
             continue
+        # Tenable's decision on a finding wins (Accepted = an Accept rule, Mitigated = recast,
+        # Ignored = recast to info); the rest of the group takes the route/path's Owner-tag disposition
+        t = dict((tdec or {}).get((app, tuple(pths))) or {})
+        rest = n - sum(t.values())
         d = next((disp_map[x] for x in names if x in disp_map), None)
-        if d:
-            dispositioned += n
-            mit += n if d == "Mitigated" else 0
-            acc += n if d == "Accepted" else 0
-            ign += n if d == "Ignored" else 0
+        if d and rest > 0:
+            t[d] = t.get(d, 0) + rest
+        for d, k in t.items():
+            dispositioned += k
+            mit += k if d == "Mitigated" else 0
+            acc += k if d == "Accepted" else 0
+            ign += k if d == "Ignored" else 0
     handled_items = owned + dispositioned
     if asset_owner:
         claimed_pct = 100.0
@@ -451,7 +471,8 @@ def _rollup(db_path, emit, scope=None):
         raise LookupError("no tags table in navi.db — run `navi config update assets` to filter by a tag")
     # a tag view reads only the tag's assets; each asset's row is built exactly as in
     # the whole estate (its own tags, routes, paths and findings), only the population changes
-    finds_by = _finding_members(db_path, scope)     # per-finding (route, paths)
+    tdec_by = {}
+    finds_by = _finding_members(db_path, scope, tdec_by)     # per-finding (route, paths)
     risk_by = _vuln_risk(db_path, scope)
     owners = {}                       # name -> {assets, crown, business, asset, tech}
     K = dict(n=0, with_surface=0, unclaimed=0, fully=0, biz=0, asset=0, tech=0, claimed_sum=0.0, claimed_n=0,
@@ -464,7 +485,7 @@ def _rollup(db_path, emit, scope=None):
         grp = finds_by.get(a["uuid"]) or {}
         ro = {app for (app, _p) in grp if app}
         pa = {p for (_a, ps) in grp for p in ps}
-        own = _asset_ownership(a, grp)
+        own = _asset_ownership(a, grp, tdec_by.get(a["uuid"]))
         sig = _hound_signals(a)
         is_crown = _is_crown(a)
         primary_owner = (own["asset_owner"] or (own["tech_owners"][0] if own["tech_owners"] else None)

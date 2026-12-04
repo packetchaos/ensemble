@@ -34,7 +34,7 @@
    with background:true — the job budget applies — then re-runs the page's last ▶ to show the
    result the job left in the server cache) and, when the payload says optimize, a link to
    Settings → ⚡ Optimize. budget_partial answers are never stored in the page cache (HC). */
-const H_WRITE_RE = /^(apply|bulk_apply|assign|tag|tag_.+|.+_tag|tags_.+|send|send_.+|delete|remove|rotate|encrypt|decrypt|refresh|save|set|set_.+|.+_set|toggle|add_.+|arm|disarm|run_now|command|upload|push_file|campaign|abort|verify|run_checks|cred_test|path_check|deploy|rollback|promote|ignore_.+|detections_.+|evaluate|test|trust|run_all|reset_usage|navi_.+|scan_.+|build_from_.+)$/;
+const H_WRITE_RE = /^(apply|bulk_apply|assign|tag|tag_.+|.+_tag|tags_.+|send|send_.+|delete|remove|rotate|encrypt|decrypt|refresh|save|set|set_.+|.+_set|toggle|add_.+|arm|disarm|run_now|command|upload|push_file|campaign|abort|verify|run_checks|cred_test|path_check|deploy|rollback|promote|ignore_.+|detections_.+|evaluate|test|trust|run_all|reset_usage|navi_.+|scan_.+|build_from_.+|apply_rule|rule_update)$/;
 /* build 489: the one ▶ Run click mountTagScope makes for "▶ Run for this tag" counts as the
    operator's own (recorded as a run step) — only for that button, only while it is dispatched */
 function hTsClick(ev){ const t=window.__TS_CLICK; return !!(t && ev && ev.target && (ev.target===t || (t.contains && t.contains(ev.target)))); }
@@ -1436,6 +1436,13 @@ const AGENT_INTRO = {
    "<b>Migration roadmap<\/b> — assets ranked by crypto risk weighted by ACR and KEV, crown jewels first; export to CSV.",
    "<b>Tags that route the migration<\/b> — Post-Quantum : Cipher Analysis on the quantum-vulnerable set, plus PQC Risk, Transport, Priority, Harvest-Now and Agility tags from the roadmap.",
    "<b>By tag<\/b> — run over one tag's assets: every metric, the migration roadmap and the CNSA 2.0 counts are rebuilt for that tag, each asset keeps its estate priority, and tags written from that view stay inside the tag. Switch between the whole estate and your last 5 tags without re-running."]},
+ recast:{does:"Recast &amp; Accept reads every Recast and Accept rule from navi.db, counts the open findings and assets each one covers, and flags the accepted risks that never expire or carry no justification. It drafts new rules from plain English, resolves them against navi.db into exact plugin ids and IPs, and creates them through navi once you approve — and Exposure Routes counts a finding an active Accept rule covers as decided.",caps:[
+   "<b>Every rule, from navi.db<\/b> — Accept, Recast, Accept result and Change result rules from <span class='mono'>navi config update recast<\/span> — status, expiry, justification and filter, filterable and paginated.",
+   "<b>Coverage you can see<\/b> — per active rule: the open, non-info findings and assets it covers in navi.db; rules with conditions navi.db can't check (a port) are listed, never guessed.",
+   "<b>Accepted-risk hygiene<\/b> — accepted risks that never expire, accept rules with no justification, rules expiring in 30 days, severities recast down.",
+   "<b>Rules in plain English<\/b> — describe the decision (\"accept the self-signed certificate findings on Lab assets for 90 days because…\"); the model picks selectors, navi.db resolves them, and you approve each rule.",
+   "<b>From Exposure Routes<\/b> — ⚖ Rule on any route or path: accept its findings or recast their severity, narrowed to a tag in a tag view.",
+   "<b>Maintain rules<\/b> — enable, disable with a reason, change the expiry or delete — each one confirmed and in the Tagging log."]},
  scan_confirm:{does:"Scan Confirmation starts from what you're doing: confirm a fix, scan new hosts, scan new hosts with an existing scan's settings, or re-run a scan. To confirm a fix it searches navi.db for what's open (by CVE, plugin or tag), plans the smallest set of <span class='mono'>navi scan create<\/span> scans, checks everything that could go wrong, and — after one confirm — launches them, streams every navi command into a live window, waits, syncs navi.db and gives a result per host × plugin with the next step for anything undecided.",caps:[
    "<b>Start from what's open<\/b> — search navi.db by CVE, plugin or tag, see how many hosts have each finding open, pick the plugins — the hosts fill in for you. CISA KEV hands a CVE straight over.",
    "<b>A plan you can read<\/b> — one row per scan with its exact (masked) navi command — one plugin per scan, targets chunked, reuse of an identical earlier scan when there is one.",
@@ -2088,6 +2095,7 @@ const TOOLS_PAGES = [
   ['↻ Sync navi.db','#refresh'],
   ['🏷️ Tagging log',   '/web/tags-log.html'],
   ['🎯 ACR log',       '/web/acr-log.html'],
+  ['🎚️ Recast log',    '/web/recast-log.html'],
   ['🖥 Remote Remediation log',        '/web/c2-log.html'],
   ['⚖ Tag compare',    '/web/tags.html'],
   ['⚖ MCP compare',    '/agents/mcpcmp/page.html'],
@@ -2262,6 +2270,7 @@ const _SIDE_GROUPS=[
     ['🧭','Exposure Routes','/agents/exproute/page.html'],
     ['📌','Asset Ownership','/agents/asset_ownership/page.html'],
     ['⚖️','Criticality Calibration','/agents/acr/page.html'],
+    ['🎚️','Recast & Accept','/agents/recast/page.html'],
   ]],
   ['Operationalize',[
     ['📜','Audit Authoring','/agents/custom_audit/page.html'],
@@ -2738,6 +2747,106 @@ function c2Link(intent, payload, label){
 }
 document.addEventListener('click', e=>{ const a=e.target&&e.target.closest&&e.target.closest('[data-c2h]'); if(!a) return;
   const v=_C2H[a.dataset.c2h]; if(!v) return; e.preventDefault(); c2Handoff(v); });
+/* ===== ⚖ Recast / Accept any single finding (build 534) =====================================
+   The same shape as the 🛠 Remediate hand-off (c2Link): a page renders recastLink(payload, label)
+   next to a finding — payload = {plugin_id | cve, targets:[{ip, uuid, hostname}], path, plugin_name,
+   source} — or findingActions(payload, c2label) for both links at once. Clicking opens a dialog ON
+   THIS PAGE: Accept or Recast → severity, this finding's host(s) or the plugin everywhere, an expiry
+   (90 days by default), a justification, ▶ Preview (the exact filter + the open findings it covers in
+   navi.db), then ⚖ Create rule — the Recast & Accept agent's gated `apply` (writes + confirm), so the
+   rule goes through the one choke point and lands in the Recast log like every other rule action. */
+const _RCH={}; let _RCH_N=0;
+function recastLink(payload, label){
+  const k='rch'+(++_RCH_N); _RCH[k]=Object.assign({}, payload||{});
+  return `<a href="/agents/recast/page.html" class="applink rch" data-rch="${k}" title="Accept the risk or recast the severity of this finding with a Tenable rule — previewed and confirmed here, recorded in the Recast log" style="font-size:11.5px;white-space:nowrap">${esc(label||'⚖ Recast / Accept')}</a>`;
+}
+function findingActions(payload, c2label, rclabel){
+  // an icon-only 🛠 gets an icon-only ⚖ beside it
+  const short=c2label!=null&&String(c2label).length<=2;
+  return c2Link('remediate', payload, c2label)+' '+recastLink(payload, rclabel||(short?'⚖':undefined));
+}
+document.addEventListener('click', e=>{ const a=e.target&&e.target.closest&&e.target.closest('[data-rch]'); if(!a) return;
+  const v=_RCH[a.dataset.rch]; if(!v) return; e.preventDefault(); recastDialog(v); });
+function _rcTargets(p){
+  return (Array.isArray(p.targets)?p.targets:[]).map(t=>({ip:String((t&&t.ip)||'').split(',')[0].trim(),
+    hostname:String((t&&t.hostname)||'').trim(), uuid:String((t&&t.uuid)||'')})).filter(t=>t.ip||t.hostname).slice(0,2000);
+}
+function recastDialog(p){
+  p=p||{}; const pid=(p.plugin_id!=null&&p.plugin_id!=='')?String(p.plugin_id):'', cve=String(p.cve||'').toUpperCase();
+  const tg=_rcTargets(p), src=String(p.source||document.title||'').slice(0,60);
+  if(!pid && !cve && !p.path){ alert('Nothing to recast here — no plugin, CVE or path.'); return; }
+  let ov=document.getElementById('rcDlg'); if(ov) ov.remove();
+  ov=document.createElement('div'); ov.id='rcDlg';
+  ov.style.cssText='position:fixed;inset:0;z-index:10000;background:rgba(5,6,15,.6);display:flex;align-items:flex-start;justify-content:center;overflow:auto;padding:6vh 12px';
+  const what=pid?('plugin <b class="mono">'+esc(pid)+'</b>'+(p.plugin_name?' · '+esc(String(p.plugin_name).slice(0,80)):'')):cve?'<b class="mono">'+esc(cve)+'</b>':'path <span class="mono">'+esc(p.path)+'</span>';
+  const hostTxt=tg.length===1?esc(tg[0].hostname||tg[0].ip)+(tg[0].hostname&&tg[0].ip?' <span class="sub">'+esc(tg[0].ip)+'</span>':''):(tg.length+' host(s)');
+  const exp=new Date(Date.now()+90*864e5).toISOString().slice(0,10);
+  const F='padding:7px 9px;border-radius:7px;background:var(--bg-2,var(--panel-2));color:var(--ink);border:1px solid var(--line);font:inherit;font-size:12.5px';
+  ov.innerHTML=`<div class="card" role="dialog" aria-modal="true" aria-label="Recast or accept this finding" style="width:min(620px,100%);margin:0;padding:16px 18px;border-radius:14px;background:var(--panel,#1b1b2c);color:var(--ink);border:1px solid #6ea8ff;box-shadow:0 18px 50px rgba(0,0,0,.5)">
+    <div class="toolbar" style="margin:0"><div><h2 style="margin:0;font-size:17px">⚖ Recast / Accept</h2>
+      <p class="sub" style="margin:2px 0 0">${what}${tg.length?' on '+hostTxt:''}${src?' · from '+esc(src):''}</p></div>
+      <button class="btn ghost sm" id="rcX" style="margin-left:auto" aria-label="Close">✕</button></div>
+    <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(min(260px,100%),1fr));gap:10px;margin-top:10px">
+      <label class="sub" style="display:flex;flex-direction:column;gap:4px">Decision
+        <select id="rcAct" style="${F}"><option value="ACCEPT">Accept the risk → Accepted</option><option value="RECAST">Recast the severity → Mitigated</option><option value="RECAST_NONE">Recast to Info → Ignored</option></select></label>
+      <label class="sub" style="display:flex;flex-direction:column;gap:4px;display:none" id="rcSevL">New severity
+        <select id="rcSev" style="${F}"><option>LOW</option><option>MEDIUM</option><option>HIGH</option><option>CRITICAL</option></select></label>
+      <label class="sub" style="display:flex;flex-direction:column;gap:4px">Covers
+        <select id="rcScope" style="${F}">${tg.length?'<option value="hosts">this finding — '+(tg.length===1?'this host':tg.length+' hosts')+' only</option>':''}<option value="all">${pid?'plugin '+esc(pid):cve?esc(cve):'this path'} on every asset</option></select></label>
+      <label class="sub" style="display:flex;flex-direction:column;gap:4px">Expires
+        <input id="rcExpD" type="date" value="${exp}" style="${F}"></label>
+    </div>
+    <label class="sub" style="display:block;margin-top:8px">Justification <span id="rcReq">(required to accept a risk)</span>
+      <textarea id="rcWhy" rows="2" style="${F};width:100%;box-sizing:border-box;margin-top:4px" placeholder="why — e.g. isolated lab host; compensating WAF control; vendor fix due Q1"></textarea></label>
+    <label class="sub" style="display:flex;gap:8px;align-items:center;margin-top:6px"><input type="checkbox" id="rcFpB"> Flag as a false positive for Tenable review</label>
+    <div class="toolbar" style="margin-top:10px;gap:6px"><button class="btn run sm" id="rcPrev">▶ Preview</button><button class="btn sm" id="rcGo" disabled>⚖ Create rule</button>
+      <a class="btn ghost sm" id="rcMoreL" style="margin-left:auto" href="#" title="Open Recast & Accept with this finding pre-filled (more options)">More options ↗</a></div>
+    <div id="rcMsg" class="flash"></div>
+    <div id="rcCond" class="sub mono" style="white-space:pre-wrap;font-size:11px;margin-top:4px"></div>
+    <p class="sub" style="margin:8px 0 0;font-size:11.5px">Creates a Tenable rule through <span class="mono">navi action recast</span> (write gate + your confirm) and records it in the <a href="/web/recast-log.html">Recast log</a>. Findings show the new state after the next vulns sync (<span class="mono">--days</span>).</p>
+  </div>`;
+  document.body.appendChild(ov);
+  const $=id=>ov.querySelector('#'+id); let PV=null;
+  const close=()=>{ ov.remove(); document.removeEventListener('keydown',esck); };
+  const esck=e=>{ if(e.key==='Escape') close(); }; document.addEventListener('keydown',esck);
+  ov.addEventListener('click',e=>{ if(e.target===ov) close(); }); $('rcX').onclick=close;
+  const draft=()=>{ const a=$('rcAct').value, act=a==='ACCEPT'?'ACCEPT':'RECAST', sev=a==='RECAST_NONE'?'NONE':(a==='RECAST'?$('rcSev').value:null);
+    // one kind of host key per rule: the AND of an IP list and a name list would match nothing
+    const byIp=tg.every(t=>t.ip), byName=!byIp&&tg.every(t=>t.hostname);
+    const hosts=$('rcScope').value!=='hosts'?[]:byIp?tg.map(t=>t.ip):byName?tg.map(t=>t.hostname):tg.filter(t=>t.ip).map(t=>t.ip);
+    const t={hosts}; if(pid) t.plugin_ids=[pid]; else if(cve) t.cves=[cve]; else if(p.path) t.paths=[p.path];
+    const head=act==='ACCEPT'?'Accept':'Recast → '+sev, on=hosts.length===1?(tg[0].hostname||tg[0].ip):hosts.length?hosts.length+' hosts':'every asset';
+    return {action:act, severity:sev, expires_at:$('rcExpD').value||null, comment:$('rcWhy').value.trim(),
+      false_positive:$('rcFpB').checked?true:null, target:t, origin:(src||'a finding')+' · finding',
+      rule_name:(head+': '+(pid?'plugin '+pid:cve||p.path)+' on '+on).slice(0,200), description:'Created by navi Ensemble · '+(src||'finding')}; };
+  const dirty=()=>{ PV=null; $('rcGo').disabled=true; const a=$('rcAct').value;
+    $('rcSevL').style.display=a==='RECAST'?'flex':'none'; $('rcReq').style.display=a==='ACCEPT'?'':'none'; };
+  ['rcAct','rcSev','rcScope','rcExpD','rcWhy','rcFpB'].forEach(id=>$(id).addEventListener('input',dirty)); dirty();
+  $('rcMoreL').onclick=e=>{ e.preventDefault(); const q=new URLSearchParams(); if(pid) q.set('plugin',pid); if(cve) q.set('cve',cve);
+    if(!pid&&!cve&&p.path) q.set('path',p.path); if($('rcScope').value==='hosts'&&tg.length) q.set('hosts',(tg.every(t=>t.ip)?tg.map(t=>t.ip):tg.map(t=>t.hostname||t.ip)).slice(0,200).join(','));
+    let W=window; try{ if(window.top&&window.top!==window&&window.top.location.origin===location.origin) W=window.top; }catch(_){}
+    W.location.href='/agents/recast/page.html?'+q.toString(); };
+  $('rcPrev').onclick=async()=>{ flash($('rcMsg'),'<span class="spin"></span> resolving against navi.db…','run');
+    let o; try{ o=await jpost('/api/recast/preview',{draft:draft()}); }catch(e){ o={ok:false,error:e.message}; }
+    if(!o||!o.ok){ flash($('rcMsg'),'✗ '+esc((o&&(o.error||o.message))||'failed'),'crit'); return; }
+    PV=o; $('rcCond').textContent=(o.conditions||[]).join('\n');
+    if((o.problems||[]).length){ flash($('rcMsg'),'✗ '+o.problems.map(esc).join('<br>'),'crit'); $('rcGo').disabled=true; return; }
+    const im=o.impact||{};
+    flash($('rcMsg'),(im.ok?'Covers <b>'+Number(im.findings||0).toLocaleString()+'</b> open finding(s) on <b>'+Number(im.assets||0).toLocaleString()+'</b> asset(s) in navi.db.':esc(im.reason||''))+' Review, then ⚖ Create rule.','ok');
+    $('rcGo').disabled=false; };
+  $('rcGo').onclick=async()=>{ if(!PV) return; const s=PV.spec||{}, im=PV.impact||{}, d=draft();
+    let writes=true; try{ const h=await jget('/api/health'); writes=!!h.writes_enabled; }catch(_){}
+    if(!confirm('Create this '+(s.action==='RECAST'?'Recast → '+s.severity:'Accept')+' rule in Tenable VM?\n\n'+s.rule_name
+      +'\nExpires: '+(s.expires_at||'never')+(s.comment?'\nJustification: '+s.comment:'')
+      +(im.ok?'\n\nCovers '+im.findings+' open finding(s) on '+im.assets+' asset(s) in navi.db.':'')+'\n\n'+(PV.conditions||[]).join('\n')
+      +(writes?'':'\n\nWrites are gated on this server — nothing will be sent (the attempt is still recorded in the Recast log).'))) return;
+    $('rcGo').disabled=true; flash($('rcMsg'),'<span class="spin"></span> sending to navi…','run');
+    let o; try{ o=await jpost('/api/recast/apply',{draft:d,confirm:true}); }catch(e){ o={ok:false,error:e.message}; }
+    if(o&&o.ok){ flash($('rcMsg'),'✓ Rule created'+(o.rule_id?' (<span class="mono">'+esc(o.rule_id)+'</span>)':'')+' — in the <a href="/web/recast-log.html">Recast log</a> and <a href="/agents/recast/page.html">Recast &amp; Accept</a>. Findings show it after the next vulns sync.','ok'); }
+    else { $('rcGo').disabled=false; flash($('rcMsg'),'✗ '+esc((o&&(o.message||o.error))||'failed')+' — recorded in the <a href="/web/recast-log.html">Recast log</a>.','crit'); } };
+  setTimeout(()=>{ try{ $('rcAct').focus(); }catch(_){} },30);
+}
+
 /* Uniform "second option" across the Ensemble: an agent calls registerFindings(payload) after
    it runs/tags, and a floating "📧 Email findings → Notify & Report" button appears bottom-right.
    payload = {source_agent, source_hound, headline, finding_ids:[plugins], asset_uuids:[…],
