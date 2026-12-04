@@ -170,7 +170,7 @@
       <p class="sub" style="margin:2px 0 0">Sixteen specialist signals sum to 100, then a disposition discount applies and Scan Health coverage sets confidence. <b>Drag any weight</b> to re-rank the estate to what matters to you — weights re-normalise to 100 on apply, and each weighting is cached separately.</p></div>
       <span class="chip" id="wSum" style="margin-left:auto"></span></div>
     <div id="factors"></div>
-    <div class="callbox mono" style="font-size:10.5px;margin-top:10px">score = Σ(factor pts) × disposition · confidence ← Scan Health coverage · SLA breach = an open finding older than its severity's SLA window (<span id="slaDays">—</span>)</div>
+    <div class="callbox mono" style="font-size:10.5px;margin-top:10px">score = Σ(factor pts) × disposition · confidence ← Scan Health coverage · Overdue (SLA) = an open finding older than its severity's SLA window (<span id="slaDays">—</span>)</div>
     <div class="toolbar" style="margin-top:12px;gap:8px;flex-wrap:wrap">
       <button class="btn run sm" id="wApply" disabled>✓ Apply weights &amp; re-score</button>
       <button class="btn ghost sm" id="wReset">↺ Reset to defaults</button>
@@ -222,7 +222,7 @@ const FILTERS={
  crownblind:['Crown jewel, blind',a=>a.crown&&a.blind], critunowned:['Critical, no owner',a=>a.score>=80&&a.unowned],
  kev:['KEV',a=>a.kev], crown:['Crown jewel',a=>a.crown], path:['Attack path',a=>a.path], ident:['Identity',a=>a.ident>0],
  exposed:['Internet-exposed',a=>a.exposed], ai:['AI',a=>a.ai], eol:['EOL',a=>a.eol], crypto:['Weak crypto',a=>a.crypto],
- comp:['Compliance fail',a=>a.comp>0], was:['Web-app',a=>a.was>0], sla:['SLA breach',a=>a.sla], mitre:['ATT&CK',a=>a.mitre],
+ comp:['Compliance fail',a=>a.comp>0], was:['Web-app',a=>a.was>0], sla:['Overdue (SLA)',a=>a.sla], mitre:['ATT&CK',a=>a.mitre],
  unowned:['Unowned',a=>a.unowned], blind:['Blind',a=>a.blind],
 };
 const CHIPF=['kev','crown','path','ident','exposed','ai','eol','crypto','comp','was','sla','mitre','unowned','blind'];

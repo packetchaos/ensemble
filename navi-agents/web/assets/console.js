@@ -1462,9 +1462,10 @@ const AGENT_INTRO = {
  sla:{does:"SLA Tracker measures adherence three ways: navi's own Pass / Fail SLA verdict, open findings aged against your per-severity SLA days, and fixed findings — were they fixed in time, and how long did it take. Every view can be segmented by any tag (Owner by default), and a daily snapshot builds the trend.",caps:[
    "<b>Three lenses<\/b> — navi's verdict (after <span class='mono'>navi config sla calculate<\/span>), open-finding aging (needs only your SLA days), and remediation of fixed findings.",
    "<b>Segment by anything<\/b> — Owner by default, or any tag category and value.",
-   "<b>Where the breaches are<\/b> — open breaches by owner or tag, by severity, and the worst assets by open breaches.",
-   "<b>Breach outlook<\/b> — open findings due within 7, 14 and 30 days, and already past SLA, by severity — before they breach.",
-   "<b>Monthly trend charts<\/b> — adherence, backlog, new vs fixed, breaches opened, days to fix — each its own widget, full screen on demand.",
+   "<b>Where the overdue findings are<\/b> — overdue findings by owner or tag, by severity, and the worst assets by overdue findings.",
+   "<b>Mean time to repair<\/b> — MTTR (the mean days from first found to fix) for every fix, the last 30 and 90 days against the 90 before, by severity as a share of its SLA, by owner (slowest and fastest) and on crown jewels.",
+   "<b>Due soon and overdue<\/b> — open findings due within 7, 14 and 30 days, and already past SLA, by severity — before they become overdue.",
+   "<b>Monthly trend charts<\/b> — adherence, backlog, new vs fixed, findings that became overdue, days to fix — each its own widget, full screen on demand.",
    "<b>Daily history<\/b> — an unscoped run records the day's point, so trends build without extra work.",
    "<b>Email the dashboard<\/b> — send it to the people who need it through Notify &amp; Report."]},
  software:{does:"Software Inventory reconciles the software and CPE inventories into one product list, shows version sprawl, the most-deployed and the single-install products, checks versions against endoflife.date, flags the software that makes a host a crown jewel, and ranks a risk leaderboard by the KEV and critical exposure on the hosts that run each product.",caps:[

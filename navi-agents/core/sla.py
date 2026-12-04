@@ -415,7 +415,7 @@ from core import crown as _crown   # the one crown-jewel definition (Settings, d
 TREND_MONTHS = 24
 OVERDUE_BUCKETS = ((30, "1–30 d over"), (90, "31–90 d over"), (180, "91–180 d over"),
                    (None, "> 180 d over"))
-ENGINE_VERSION = 2
+ENGINE_VERSION = 3          # 3: metrics.mttr — Mean Time To Repair (windows, owners, crown jewels)
 
 
 def _kbn_avg(xs):
@@ -448,6 +448,53 @@ def _pct_of(xs, q):
         return None
     ys = sorted(xs)
     return ys[min(len(ys) - 1, int(_math.ceil(q * len(ys))) - 1)]
+
+
+def _mttr_stats(d, rnd1):
+    return {"fixes": len(d), "mean": rnd1(sum(d) / len(d)) if d else None,
+            "median": rnd1(_median(d)), "p90": rnd1(_pct_of(d, 0.9))}
+
+
+MTTR_MIN_FIXES = 5      # an owner needs this many fixes before it is ranked slowest / fastest
+
+
+def _mttr_block(MT, all_durs, sev_rows, th, has_acr, rnd1, top=12):
+    """Mean Time To Repair — days from first found to the fix date, closed findings only.
+    The headline is the MEAN over every fix (the industry MTTR); median and p90 show the spread.
+    last_30 / last_90 = fixes made in that window (current pace); prev_90 = the 90 days before,
+    so delta_90 says whether repair got faster (negative) or slower. by_severity compares each
+    severity's mean with its SLA days; by_owner ranks the owner segments (the SLA tag key)."""
+    out = _mttr_stats(all_durs, rnd1)
+    out["last_30"] = _mttr_stats(MT["w30"], rnd1)
+    out["last_90"] = _mttr_stats(MT["w90"], rnd1)
+    out["prev_90"] = _mttr_stats(MT["p90"], rnd1)
+    a, b = out["last_90"]["mean"], out["prev_90"]["mean"]
+    out["delta_90"] = rnd1(a - b) if a is not None and b is not None else None
+    bs = []
+    for r in sev_rows:
+        sv = r["sev"]
+        m = r.get("mttr_mean")
+        l90 = _mttr_stats(MT["sev90"][sv], rnd1)
+        p90 = _mttr_stats(MT["sevp90"][sv], rnd1)
+        bs.append({"sev": sv, "sla_days": th.get(sv), "fixes": r.get("fixed", 0), "mean": m,
+                   "median": r.get("mttr_median"), "p90": r.get("mttr_p90"),
+                   "pct_of_sla": (int(round(100.0 * m / th[sv])) if m is not None and th.get(sv) else None),
+                   "last_90_mean": l90["mean"], "last_90_fixes": l90["fixes"],
+                   "delta_90": (rnd1(l90["mean"] - p90["mean"]) if l90["mean"] is not None and p90["mean"] is not None
+                                else None)})
+    out["by_severity"] = bs
+    # an Owner tag valued '<route|path>: Ignored / Accepted / Mitigated' is a decision, not an owner
+    own = [dict(seg=seg, **_mttr_stats(d, rnd1)) for seg, d in MT["own"].items()
+           if d and not str(seg).endswith((": Ignored", ": Accepted", ": Mitigated"))]
+    own.sort(key=lambda r: (-r["fixes"], r["mean"] if r["mean"] is not None else 0, str(r["seg"])))
+    ranked = [r for r in own if r["fixes"] >= MTTR_MIN_FIXES]
+    out["by_owner"] = own[:max(int(top), 15)]
+    out["owners_total"] = len(own)
+    out["slowest_owner"] = max(ranked, key=lambda r: (r["mean"], r["fixes"])) if ranked else None
+    out["fastest_owner"] = min(ranked, key=lambda r: (r["mean"], -r["fixes"])) if ranked else None
+    out["crown"] = dict(available=bool(has_acr), **_mttr_stats(MT["crown"], rnd1))
+    out["min_fixes_ranked"] = MTTR_MIN_FIXES
+    return out
 
 
 def _tables(con):
@@ -628,6 +675,10 @@ def compute(path=None, tag_key=None, tag_value=None, top=12, now_jd=None, rdy=No
         crown = {"open": 0, "breached": 0, "assets": set(), "assets_breached": set(),
                  "by_sev": {s: 0 for s in SEVERITIES}}
         T = {}                 # month -> [new, fixed, breach_open, breach_close, durs, in_sla]
+        # Mean Time To Repair: every closed finding's days to fix (fix date − first found), also by
+        # when it was fixed (last 30 / last 90 / the 90 before), by owner segment and on crown jewels
+        MT = {"w30": [], "w90": [], "p90": [], "own": {}, "crown": [],
+              "sev90": {s: [] for s in SEVERITIES}, "sevp90": {s: [] for s in SEVERITIES}}
 
         def tm(m):
             t = T.get(m)
@@ -646,6 +697,20 @@ def compute(path=None, tag_key=None, tag_value=None, top=12, now_jd=None, rdy=No
             t[4].append(dur)
             s = S[sev]
             s["fx_durs"].append(dur)
+            ago = now_jd - jfix                       # how long ago it was fixed
+            if ago <= 30:
+                MT["w30"].append(dur)
+            if ago <= 90:
+                MT["w90"].append(dur)
+                MT["sev90"][sev].append(dur)
+            elif ago <= 180:
+                MT["p90"].append(dur)
+                MT["sevp90"][sev].append(dur)
+            for seg in seg_of.get(au, ()):
+                MT["own"].setdefault(seg, []).append(dur)
+            ai = ainfo.get(au)
+            if has_acr and ai is not None and ai[2] is not None and ai[2] >= _crown.threshold():
+                MT["crown"].append(dur)
             if thr is not None:
                 if dur <= thr:
                     t[5] += 1
@@ -937,6 +1002,7 @@ def compute(path=None, tag_key=None, tag_value=None, top=12, now_jd=None, rdy=No
             "plugins_breached": len(wp),
             "fixed_source": fixed_src,
             "has_owner_key": bool(seg_of),
+            "mttr": _mttr_block(MT, all_durs, sev_rows, th, has_acr, rnd1, top),
         }
 
         # ================= monthly trend, reconstructed from finding dates
@@ -1040,6 +1106,8 @@ def snapshot_metrics(dash):
         "remediation_total": rem.get("total"),
         "due_7": mt.get("due_7"),
         "mttr_median": mt.get("mttr_median"),
+        "mttr_mean": mt.get("mttr_mean"),
+        "mttr_last_90": ((dash.get("metrics") or {}).get("mttr") or {}).get("last_90", {}).get("mean"),
     }
     for r in (oa.get("by_severity") or []):
         m["open_breached_%s" % r.get("sev")] = r.get("breached")

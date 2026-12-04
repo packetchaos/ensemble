@@ -42,7 +42,7 @@ FACTORS = [
     {"id": "exp",   "label": "Internet exposure",     "hound": "Argos / exposed",       "max": 4},
     {"id": "ai",    "label": "AI risk",               "hound": "Pythia · shadow/exposed",  "max": 4},
     {"id": "cry",   "label": "Weak / expiring crypto","hound": "Certania + Heimdall",      "max": 4},
-    {"id": "sla",   "label": "SLA breach (aging)",    "hound": "SLA Tracker · overdue",          "max": 4},
+    {"id": "sla",   "label": "Overdue vs SLA (aging)",    "hound": "SLA Tracker · overdue",          "max": 4},
     {"id": "vol",   "label": "Finding volume",        "hound": "open crit / KEV density",  "max": 4},
     {"id": "own",   "label": "Ownership gap",         "hound": "Asset Ownership",                 "max": 3},
     {"id": "mit",   "label": "ATT&CK technique",      "hound": "MITRE ATT&CK Map",                  "max": 2},

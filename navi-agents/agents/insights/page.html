@@ -398,7 +398,7 @@ function renderClock(){
     t(K.eol.have,K.eol.median_years==null?'—':K.eol.median_years+' y','median time past EOL',P('eol','secTl'),'eol')+
     t(K.pq.have,fmt(K.pq.past2030_assets),'assets with certs past 2030 (PQ deadline)',P('postquantum','secHn'),'postquantum')+
     t(K.kev_have,fmt(K.kev_dates.length),'KEV catalog dates on your CVEs',P('cisakev','datesCard'),'cisakev')+
-    t(K.sla.have,K.sla.set?fmt(K.sla.breached):'not set',K.sla.set?'SLA breaches (SLA Tracker)':'SLA breaches — set thresholds in SLA Tracker',P('sla'),'sla');
+    t(K.sla.have,K.sla.set?fmt(K.sla.breached):'not set',K.sla.set?'overdue findings (SLA Tracker)':'overdue findings — set thresholds in SLA Tracker',P('sla'),'sla');
 }
 function renderConverge(){
   const S=D.stack||[];

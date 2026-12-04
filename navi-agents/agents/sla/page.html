@@ -49,7 +49,7 @@ details.defs ul{margin:6px 0 0;padding-left:18px;font-size:12px;color:var(--ink-
 
   <section class="card">
     <div class="toolbar"><div><div class="acode">SLA Tracker</div><h2 style="margin:0"><img class="bicon" src="/static/icons/sla.png?v=1" alt="" aria-hidden="true" draggable="false"> SLA Tracker <span class="sub" style="font-weight:400">· SLA Tracker chases the clock</span></h2>
-      <p class="sub" style="margin:2px 0 0">Are we hitting our SLAs? <b>Open-vuln aging</b> (how open findings are burning down their SLA window, what's about to breach), <b>remediation</b> (were closed findings fixed in time, how fast), the worst assets, plugins and owners, and how it has moved <b>over time</b> — segmented by owner/tag. Each whole-estate build saves a daily point for the trend.</p></div>
+      <p class="sub" style="margin:2px 0 0">Are we hitting our SLAs? <b>Open-vuln aging</b> (how open findings are burning down their SLA window, what's about to become overdue), <b>remediation</b> (were closed findings fixed in time, how fast), the worst assets, plugins and owners, and how it has moved <b>over time</b> — segmented by owner/tag. Each whole-estate build saves a daily point for the trend.</p></div>
       <span style="margin-left:auto;display:flex;gap:6px;align-items:center;flex-wrap:wrap">
         <label class="sub" for="tagsel" style="margin:0">Segment by</label>
         <select class="fld" id="tagsel" style="min-width:120px"></select>
@@ -168,9 +168,9 @@ function renderMetrics(){
     {title:'Compliance now', t:'Bar: open findings by SLA clock — days left = SLA days − age.',
      hero:{v:t.within_pct!=null?t.within_pct+'%':'—', l:'open findings within SLA', u:`${N(within)} of ${N(t.open)} open`, t:'open/reopened findings whose age (now − first found) is inside their severity’s SLA window', sev:'none', zero:false, href:'#secOpen'},
      bar:any?nz([{label:'past SLA',value:t.breached||0,color:'crit'},{label:'due ≤ 7 d',value:t.due_7||0,color:'high'},{label:'due 8–30 d',value:(t.due_30||0)-(t.due_7||0),color:'med'},{label:'> 30 d left',value:within-(t.due_30||0),color:'ok'}]):null,
-     chips:[{v:N(t.breached), l:'open findings past SLA', u:`on ${N(t.assets_breached)} assets · ${N(m.plugins_breached)} plugins`, t:`${N(t.breached)} open findings past SLA — on ${N(t.assets_breached)} assets · ${N(m.plugins_breached)} plugins · breached = open finding older than its severity’s SLA days`, sev:'crit', href:'#secOpen'},
-            {v:N(t.due_7), l:'due within 7 days', u:`${N(t.due_14)} within 14 · ${N(t.due_30)} within 30 — not breached yet`, t:`${N(t.due_7)} due within 7 days — ${N(t.due_14)} within 14 · ${N(t.due_30)} within 30 — not breached yet · open, inside SLA, with ≤ N days left on the clock`, sev:'high', href:'#secOutlook'},
-            {v:ob?String(d1(ob.days_over)):'—', l:'oldest open breach — days past SLA', u:ob?`${SEVL[ob.severity]||ob.severity} · ${short(ob.hostname||ob.ip||ob.asset_uuid,26)} · ${short(ob.plugin_name||ob.plugin_id,30)}`:'no open breaches', sev:'crit', zero:!ob, href:'#secOutlook'}]},
+     chips:[{v:N(t.breached), l:'open findings past SLA', u:`on ${N(t.assets_breached)} assets · ${N(m.plugins_breached)} plugins`, t:`${N(t.breached)} open findings past SLA — on ${N(t.assets_breached)} assets · ${N(m.plugins_breached)} plugins · overdue = an open finding older than its severity’s SLA days`, sev:'crit', href:'#secOpen'},
+            {v:N(t.due_7), l:'due within 7 days', u:`${N(t.due_14)} within 14 · ${N(t.due_30)} within 30 — not overdue yet`, t:`${N(t.due_7)} due within 7 days — ${N(t.due_14)} within 14 · ${N(t.due_30)} within 30 — not overdue yet · open, inside SLA, with ≤ N days left on the clock`, sev:'high', href:'#secOutlook'},
+            {v:ob?String(d1(ob.days_over)):'—', l:'most overdue finding — days overdue', u:ob?`${SEVL[ob.severity]||ob.severity} · ${short(ob.hostname||ob.ip||ob.asset_uuid,26)} · ${short(ob.plugin_name||ob.plugin_id,30)}`:'no overdue findings', sev:'crit', zero:!ob, href:'#secOutlook'}]},
     {title:'By severity', t:'Bar: open findings past their severity’s SLA. Click a severity to filter the worst-plugins table.',
      bar:any?nz((m.by_severity||[]).map(r=>({label:SEVL[r.sev], value:r.breached||0, color:SV[r.sev]}))):null,
      chips:(m.by_severity||[]).filter(r=>r.open||r.fixed).map(r=>({v:r.within_pct!=null?r.within_pct+'%':'—', l:`${SEVL[r.sev]} within SLA (${r.sla_days!=null?r.sla_days+' d':'no SLA'})`,
@@ -179,14 +179,22 @@ function renderMetrics(){
      hero:{v:t.fixed_in_sla_pct!=null?t.fixed_in_sla_pct+'%':'—', l:'closed findings fixed within SLA', u:t.fixed?`${N(t.fixed_in_sla)} of ${N(t.fixed)} · days to fix ≤ SLA days`:'no closed findings with a fix date', t:'our own math: fix date − first found ≤ SLA days. Fix date from '+src, sev:'none', zero:!t.fixed, href:'#secRem'},
      bar:t.fixed?nz([{label:'fixed in SLA',value:t.fixed_in_sla||0,color:'ok'},{label:'fixed late',value:(t.fixed||0)-(t.fixed_in_sla||0),color:'high'}]):null,
      chips:[{v:vd.available&&vd.adherence_pct!=null?vd.adherence_pct+'%':'—', l:'navi SLA verdict (Pass/Fail)', u:vd.available?`navi’s own verdict across ${N(vd.total)} SLA-tracked findings`:'run Recalculate SLA in Settings', sev:'info', zero:!vd.available, href:'#secRem'},
-            {v:String(d1(t.mttr_median)), l:'median days to fix (MTTR)', u:t.fixed?`mean ${d1(t.mttr_mean)} across ${N(t.fixed)} fixes`:'', t:`${d1(t.mttr_median)} median days to fix (MTTR)${t.fixed?` — mean ${d1(t.mttr_mean)} across ${N(t.fixed)} fixes`:''} · fix date − first found, closed findings. Fix date from `+src, sev:'info', zero:!t.fixed, href:'#secRem'},
             {v:lf?((lf.fixed-lf.new)>=0?'−':'+')+N(Math.abs(lf.fixed-lf.new)):'—', l:'backlog change, last full month', u:lf?`${lf.month}: ${N(lf.new)} new · ${N(lf.fixed)} fixed`:'', t:(lf?`${lf.month}: ${N(lf.new)} new · ${N(lf.fixed)} fixed · `:'')+'new findings (first found) minus fixed findings in the last complete month — reconstructed from finding dates', sev:lf&&lf.fixed>=lf.new?'ok':'high', zero:!lf, href:'#secTrend'}]},
-    {title:'Where the breaches are', t:'Bar: how late the breaches are — age − SLA days, open breaches.',
-     hero:{v:cr.available?N(cr.breached):'—', l:'breaches on crown jewels ('+crownTxt(cr.acr_min)+')', u:cr.available?`on ${N(cr.assets_breached)} of ${N(cr.assets)} crown-jewel assets with open findings`:'no ACR values in navi.db', sev:'crit', zero:cr.available?!cr.breached:true, href:'#secWorst'},
+    (()=>{ const mt=m.mttr||{}, l9=mt.last_90||{}, l3=mt.last_30||{}, cj=mt.crown||{}, so=mt.slowest_owner, dl=mt.delta_90;
+      const sv=x=>x.pct_of_sla==null?'info':x.pct_of_sla>100?'crit':x.pct_of_sla>75?'high':'ok';
+      return {title:'Mean time to repair', t:'MTTR = days from first found to the fix date, averaged over closed findings. Fix date from '+src+'.',
+        hero:{v:mt.mean!=null?d1(mt.mean):'—', l:'mean time to repair (MTTR)', u:mt.fixes?`median ${d1(mt.median)} · p90 ${d1(mt.p90)} · ${N(mt.fixes)} fixes`:'no closed findings with a fix date', sev:'info', zero:!mt.fixes, href:'#secMttr'},
+        chips:[{v:l9.mean!=null?d1(l9.mean):'—', l:'MTTR, last 90 days', u:dl!=null?`${dl<=0?'▼ '+d1(-dl)+' faster':'▲ '+d1(dl)+' slower'} than the 90 days before · ${N(l9.fixes)} fixes`:`${N(l9.fixes)} fixes`, sev:dl==null?'info':dl<=0?'ok':'high', zero:!l9.fixes, href:'#secMttr'},
+               {v:l3.mean!=null?d1(l3.mean):'—', l:'MTTR, last 30 days', u:`${N(l3.fixes)} fixes`, sev:'info', zero:!l3.fixes, href:'#secMttr'},
+               {v:cj.available&&cj.mean!=null?d1(cj.mean):'—', l:'MTTR on crown jewels ('+crownTxt((m.crown||{}).acr_min)+')', u:cj.available?`${N(cj.fixes)} fixes`:'no ACR values in navi.db', sev:'info', zero:!(cj.available&&cj.fixes), href:'#secMttr'},
+               {v:so?d1(so.mean):'—', l:`slowest ${DASH.tag_key||'owner'} to repair`, u:so?`${short(so.seg,30)} · ${N(so.fixes)} fixes`:(m.has_owner_key?'needs '+(mt.min_fixes_ranked||5)+'+ fixes per '+(DASH.tag_key||'owner'):'no “'+(DASH.tag_key||'Owner')+'” tags'), sev:'high', zero:!so, href:'#secMttr'}],
+        ranked:{title:'MTTR vs SLA, by severity', items:(mt.by_severity||[]).filter(x=>x.fixes).map(x=>({label:`${SEVL[x.sev]} · ${d1(x.mean)}`, value:x.pct_of_sla!=null?x.pct_of_sla:0, vt:x.pct_of_sla!=null?x.pct_of_sla+'% of SLA':'no SLA', max:100, sev:sv(x), t:`${SEVL[x.sev]}: mean ${d1(x.mean)} to repair · ${x.pct_of_sla!=null?x.pct_of_sla+'% of its '+x.sla_days+'-day SLA':'no SLA set'} · ${N(x.fixes)} fixes`, href:'#secMttr'})), empty:'No closed findings yet.'}}; })(),
+    {title:'Where the overdue findings are', t:'Bar: how far past due they are — days overdue = age − SLA days.',
+     hero:{v:cr.available?N(cr.breached):'—', l:'overdue findings on crown jewels ('+crownTxt(cr.acr_min)+')', u:cr.available?`on ${N(cr.assets_breached)} of ${N(cr.assets)} crown-jewel assets with open findings`:'no ACR values in navi.db', sev:'crit', zero:cr.available?!cr.breached:true, href:'#secWorst'},
      bar:any?nz((m.overdue_buckets||[]).map((b,i)=>({label:b.label, value:b.n, color:BCK[i]}))):null,
-     chips:[{v:bo.length?N(bo[0].breached):'—', l:`worst ${DASH.tag_key||'owner'} by breaches`, u:bo.length?`${short(bo[0].seg,32)} · ${bo[0].breach_pct}% of its open findings`:(m.has_owner_key?'no breaches':'no “'+(DASH.tag_key||'Owner')+'” tags'), sev:'info', zero:!bo.length, href:'#secOwners'},
-            {v:wa?N(wa.breached):'—', l:'worst asset by breaches', u:wa?`${short(wa.hostname||wa.ip||wa.asset_uuid,30)}${wa.acr!=null?' · ACR '+wa.acr:''}`:'', sev:'high', zero:!wa, href:'#secWorst'},
-            {v:wp?N(wp.breached):'—', l:'worst plugin by breaches', u:wp?`${short(wp.plugin_name||wp.plugin_id,32)} · on ${N(wp.assets)} assets`:'', sev:'high', zero:!wp, href:'#secWorst'}]}
+     chips:[{v:bo.length?N(bo[0].breached):'—', l:`worst ${DASH.tag_key||'owner'} by overdue findings`, u:bo.length?`${short(bo[0].seg,32)} · ${bo[0].breach_pct}% of its open findings`:(m.has_owner_key?'no overdue findings':'no “'+(DASH.tag_key||'Owner')+'” tags'), sev:'info', zero:!bo.length, href:'#secOwners'},
+            {v:wa?N(wa.breached):'—', l:'worst asset by overdue findings', u:wa?`${short(wa.hostname||wa.ip||wa.asset_uuid,30)}${wa.acr!=null?' · ACR '+wa.acr:''}`:'', sev:'high', zero:!wa, href:'#secWorst'},
+            {v:wp?N(wp.breached):'—', l:'worst plugin by overdue findings', u:wp?`${short(wp.plugin_name||wp.plugin_id,32)} · on ${N(wp.assets)} assets`:'', sev:'high', zero:!wp, href:'#secWorst'}]}
   ], {active:SEVF, onFilter:(f,_el,on)=>{ SEVF=on?f:null; renderMetrics(); renderPlugins();
     if(SEVF) document.getElementById('secWorst').scrollIntoView({behavior:'smooth',block:'start'}); }});
 }
@@ -197,9 +205,10 @@ function renderDefs(){
   const m=DASH.metrics||{};
   const src=m.fixed_source==='fixed'?'<b>fixed.last_fixed</b> (navi’s fixed table)':m.fixed_source==='vulns'?'<b>vulns.last_found</b> on state = fixed rows — the last time the finding was seen, a proxy for the fix date (build the Fixed table in Settings for the real date)':'— (no closed findings with dates)';
   document.getElementById('defs').innerHTML=`<details class="defs" style="margin-top:10px"><summary>How these numbers are computed</summary><ul>
-    <li><b>Age</b> = now − first found. <b>Past SLA (breached)</b> = an open or reopened finding whose age is greater than its severity’s SLA days.</li>
-    <li><b>Due within N days</b> = open, not yet breached, SLA days − age ≤ N. <b>Approaching</b> (legacy) = age over 80% of the window.</li>
+    <li><b>Age</b> = now − first found. <b>Overdue (past SLA)</b> = an open or reopened finding whose age is greater than its severity’s SLA days.</li>
+    <li><b>Due within N days</b> = open, not yet overdue, SLA days − age ≤ N. <b>Approaching</b> (legacy) = age over 80% of the window.</li>
     <li><b>Days to fix</b> = fix date − first found, on closed findings. Fix date is ${src}. <b>Fixed within SLA</b> is that number ≤ SLA days — our math; <b>navi verdict</b> is navi’s own Pass/Fail from <span class="mono">sla calculate</span>.</li>
+    <li><b>Mean time to repair (MTTR)</b> = the mean of days to fix over every closed finding (the industry MTTR); median and p90 show the spread. <b>Last 30 / last 90 days</b> = fixes made in that window, compared with the 90 days before. <b>MTTR as % of SLA</b> = a severity’s MTTR ÷ its SLA days — over 100% means the average fix lands after the SLA window. Owners need ${'5'}+ fixes before one is called slowest or fastest.</li>
     <li><b>Crown jewels</b> = assets with ${crownTxt(m.crown?m.crown.acr_min:null)} (Settings → Crown jewels). Findings on <b>Ignored / Accepted / Mitigated</b> routes &amp; paths are excluded from every number${m.totals&&m.totals.excluded?' ('+N(m.totals.excluded)+' open finding(s) now)':''}.</li>
     <li>Numbers are as of <b>${esc(m.as_of||'—')}</b> (UTC) over navi.db as last synced.</li></ul></details>`;
 }
@@ -244,14 +253,14 @@ function trendCharts(){
     const R=tr.rows, L=R.map(r=>r.month), col=k=>R.map(r=>r[k]), b='Monthly · reconstructed from finding dates';
     out.push({id:'chBacklog',nav:'Backlog',title:'Open backlog at month end',sub:'open findings, and how many of them were past SLA',labels:L,basis:b,series:[{name:'open backlog',vals:col('backlog'),color:'var(--accent)'},{name:'past SLA',vals:col('breached_backlog'),color:'var(--crit)'}],opts:{partial:true}});
     out.push({id:'chNewFixed',nav:'New vs fixed',title:'New vs fixed per month',sub:'first found vs fixed in the month',labels:L,basis:b,series:[{name:'new',vals:col('new'),color:'var(--high)',kind:'bar'},{name:'fixed',vals:col('fixed'),color:'var(--ok)',kind:'bar'}],opts:{partial:true}});
-    out.push({id:'chBreaches',nav:'Breaches / mo',title:'Breaches opened per month',sub:'findings whose SLA clock ran out that month (open or fixed late)',labels:L,basis:b,series:[{name:'breaches opened',vals:col('breaches_opened'),color:'var(--crit)',kind:'bar'}],opts:{partial:true}});
-    out.push({id:'chDays',nav:'Days to fix',title:'Days to fix — fixes closed that month',sub:'median and mean of fix date − first found',labels:L,basis:b,series:[{name:'median',vals:col('mttr_median'),color:'var(--accent)'},{name:'mean',vals:col('mttr_mean'),color:'var(--ink-3)',dash:true}],opts:{partial:true,unit:' d'}});
+    out.push({id:'chBreaches',nav:'Overdue / mo',title:'Findings that became overdue, per month',sub:'findings whose SLA clock ran out that month (open or fixed late)',labels:L,basis:b,series:[{name:'became overdue',vals:col('breaches_opened'),color:'var(--crit)',kind:'bar'}],opts:{partial:true}});
+    out.push({id:'chDays',nav:'MTTR trend',title:'Mean time to repair — fixes closed that month',sub:'MTTR (mean) and median of fix date − first found',labels:L,basis:b,series:[{name:'MTTR (mean)',vals:col('mttr_mean'),color:'var(--accent)'},{name:'median',vals:col('mttr_median'),color:'var(--ink-3)',dash:true}],opts:{partial:true,unit:' d'}});
     out.push({id:'chInSla',nav:'Fixed in SLA',title:'Fixed within SLA — fixes closed that month',sub:'% of that month’s fixes with days to fix ≤ SLA days',labels:L,basis:b,series:[{name:'fixed within SLA',vals:col('fixed_in_sla_pct'),color:'var(--ok)'}],opts:{partial:true,pct:true,unit:'%'}});
   }
   const H=(HIST||[]).filter(p=>p.metrics&&p.metrics.open_total!=null);
   if(H.length>=2){
     const L=H.map(p=>p.date), g=k=>H.map(p=>p.metrics[k]!=null?p.metrics[k]:null), b='Daily · stored snapshots'+(DASH.scoped?' (whole estate)':'');
-    out.push({id:'chDailyOpen',nav:'Daily open',title:'Open findings and breaches',sub:'as measured on each day',labels:L,basis:b,series:[{name:'open',vals:g('open_total'),color:'var(--accent)'},{name:'past SLA',vals:g('open_breached'),color:'var(--crit)'}],opts:{time:true}});
+    out.push({id:'chDailyOpen',nav:'Daily open',title:'Open and overdue findings',sub:'as measured on each day',labels:L,basis:b,series:[{name:'open',vals:g('open_total'),color:'var(--accent)'},{name:'past SLA',vals:g('open_breached'),color:'var(--crit)'}],opts:{time:true}});
     out.push({id:'chDailyPct',nav:'Adherence %',title:'Adherence %',sub:'open within SLA · navi verdict · fixed in SLA (navi Pass/Fail)',labels:L,basis:b,series:[{name:'open within SLA',vals:g('open_within_pct'),color:'var(--ok)'},{name:'navi verdict',vals:g('verdict_adherence_pct'),color:'var(--accent)'},{name:'fixed in SLA',vals:g('remediation_met_pct'),color:'var(--high)',dash:true}],opts:{pct:true,unit:'%',time:true}});
   }
   return out;
@@ -311,45 +320,77 @@ function render(){
   // ---- open aging (unchanged lens)
   if(oa.available){
     const bysev={}; (oa.by_severity||[]).forEach(r=>bysev[r.sev]=r);
-    let s='<p class="seclbl">breach rate by severity · age measured from first seen</p>';
+    let s='<p class="seclbl">overdue rate by severity · age measured from first seen</p>';
     SEV.forEach(([k,lbl,c])=>{ const r=bysev[k]; if(!r)return;
       const oc=+r.open_ct||0, br=+r.breached||0, pct=oc?100*br/oc:0;
-      s+=bar(lbl,pct,c,`${N(br)} breached / ${N(oc)} open · avg ${r.avg_age_days}d <span class="sub">(SLA ${th[k]}d)</span>`); });
+      s+=bar(lbl,pct,c,`${N(br)} overdue / ${N(oc)} open · avg ${r.avg_age_days}d <span class="sub">(SLA ${th[k]}d)</span>`); });
     h+=sec('secOpen','🔥','Open vs SLA','Open findings vs the SLA clock',s);
     const bo=oa.by_owner||[]; const maxb=Math.max(1,...bo.map(r=>+r.breached||0));
     let o='';
     if(!bo.length) o+='<p class="sub">No assets carry a “'+esc(tk)+'” tag yet.</p>';
-    else o+=`<p class="sub" style="margin:0 0 6px;font-size:12px">Top ${N(bo.length)}${oa.owners_total>bo.length?' of '+N(oa.owners_total):''} by open breaches — <b>click a row</b> to scope the whole dashboard to it.</p>`
-      +'<div style="overflow-x:auto"><table class="nocsv"><thead><tr><th>'+esc(tk)+'</th><th>Open</th><th>Past SLA</th><th>Critical past SLA</th><th>Due ≤ 7 d</th><th>Breach %</th><th style="width:28%">​</th></tr></thead><tbody>'
+    else o+=`<p class="sub" style="margin:0 0 6px;font-size:12px">Top ${N(bo.length)}${oa.owners_total>bo.length?' of '+N(oa.owners_total):''} by overdue findings — <b>click a row</b> to scope the whole dashboard to it.</p>`
+      +'<div style="overflow-x:auto"><table class="nocsv"><thead><tr><th>'+esc(tk)+'</th><th>Open</th><th>Past SLA</th><th>Critical past SLA</th><th>Due ≤ 7 d</th><th>Overdue %</th><th style="width:28%">​</th></tr></thead><tbody>'
       +bo.map(r=>{const pct=+r.breach_pct||0,w=Math.max(2,Math.round(100*(+r.breached||0)/maxb));
         return `<tr class="click" data-seg="${esc(r.seg==null?'':r.seg)}"><td>${esc(r.seg==null?'(no value)':r.seg)}</td><td class="mono">${N(r.open_ct)}</td><td class="mono">${N(r.breached)}</td><td class="mono">${N(r.crit_breached)}</td><td class="mono">${N(r.due_7)}</td><td class="mono">${pct}%</td><td><div class="track" style="height:14px"><div class="bar" style="width:${w}%;background:${pct>=50?'var(--crit)':pct>=20?'var(--high)':'var(--med)'}"></div></div></td></tr>`;}).join('')
       +'</tbody></table></div>';
-    h+=sec('secOwners','👥','By '+tk,'Open breaches by '+esc(tk),o);
+    h+=sec('secOwners','👥','By '+tk,'Overdue findings by '+esc(tk),o);
 
-    // ---- breach outlook
+    // ---- due soon & overdue
     const ob=m.oldest_breach;
-    let u='<div><p class="seclbl">about to breach · open, inside SLA</p><div style="overflow-x:auto"><table class="nocsv"><thead><tr><th>Severity</th><th>SLA</th><th>Open</th><th>Past SLA</th><th>Due ≤ 7 d</th><th>≤ 14 d</th><th>≤ 30 d</th></tr></thead><tbody>'
+    let u='<div><p class="seclbl">due soon · open, inside SLA</p><div style="overflow-x:auto"><table class="nocsv"><thead><tr><th>Severity</th><th>SLA</th><th>Open</th><th>Past SLA</th><th>Due ≤ 7 d</th><th>≤ 14 d</th><th>≤ 30 d</th></tr></thead><tbody>'
       +(m.by_severity||[]).filter(r=>r.open).map(r=>`<tr><td><span style="color:${SEVC[r.sev]};font-weight:700">●</span> ${SEVL[r.sev]}</td><td class="mono">${r.sla_days!=null?r.sla_days+' d':'—'}</td><td class="mono">${N(r.open)}</td><td class="mono">${N(r.breached)}</td><td class="mono">${N(r.due_7)}</td><td class="mono">${N(r.due_14)}</td><td class="mono">${N(r.due_30)}</td></tr>`).join('')
-      +'</tbody></table></div></div><div class="twocol" style="margin-top:14px"><div><p class="seclbl">how late the open breaches are</p>';
+      +'</tbody></table></div></div><div class="twocol" style="margin-top:14px"><div><p class="seclbl">days overdue · open findings past their SLA</p>';
     const obk=m.overdue_buckets||[], mx=Math.max(1,...obk.map(b=>b.n));
     obk.forEach((b,i)=>{ u+=bar(b.label,100*b.n/mx,['#e7c66b','#e0913a','var(--crit)','#8b1e3f'][i],`${N(b.n)} finding${b.n==1?'':'s'}`); });
     u+='</div><div>';
-    if(ob) u+=`<p class="seclbl">oldest open breach</p><p style="margin:0;font-size:13px"><b>${d1(ob.days_over)}</b> past SLA · ${SEVL[ob.severity]||esc(ob.severity)} · first found ${esc(ob.first_found||'—')} (${d1(ob.age_days)} ago)<br><span class="sub">${esc(ob.hostname||ob.ip||ob.asset_uuid)} · ${esc(ob.plugin_id||'')} ${esc(ob.plugin_name||'')}</span></p>`;
+    if(ob) u+=`<p class="seclbl">most overdue finding</p><p style="margin:0;font-size:13px"><b>${d1(ob.days_over)}</b> past SLA · ${SEVL[ob.severity]||esc(ob.severity)} · first found ${esc(ob.first_found||'—')} (${d1(ob.age_days)} ago)<br><span class="sub">${esc(ob.hostname||ob.ip||ob.asset_uuid)} · ${esc(ob.plugin_id||'')} ${esc(ob.plugin_name||'')}</span></p>`;
     u+='</div></div>';
-    h+=sec('secOutlook','⏳','Breach outlook','Breach outlook — due soon and overdue',u);
+    h+=sec('secOutlook','⏳','Due soon & overdue','Due soon and overdue',u);
 
     // ---- worst offenders
     const cr=m.crown||{};
-    let w='<div><p class="seclbl">worst assets by open breaches</p>';
+    let w='<div><p class="seclbl">worst assets by overdue findings</p>';
     const wa=m.worst_assets||[];
     w+=wa.length?('<div style="overflow-x:auto"><table id="waTbl"><thead><tr><th>Asset</th><th>ACR</th><th>Open</th><th>Past SLA</th><th>Critical</th><th>Max days over</th></tr></thead><tbody>'
-      +wa.map(r=>`<tr><td title="${esc(r.asset_uuid)}">${esc(short(r.hostname||r.ip||r.asset_uuid,34))}${r.hostname&&r.ip?' <span class="sub">'+esc(r.ip)+'</span>':''}</td><td class="mono">${r.acr!=null?r.acr:'—'}</td><td class="mono">${N(r.open)}</td><td class="mono">${N(r.breached)}</td><td class="mono">${N(r.crit_breached)}</td><td class="mono">${d1(r.max_over)}</td></tr>`).join('')+'</tbody></table></div>'):'<p class="sub">No open breaches.</p>';
-    w+='</div><div style="margin-top:14px"><p class="seclbl">worst plugins by open breaches</p><div class="sevchips" id="sevChips"></div><div id="wpBox"></div></div>';
+      +wa.map(r=>`<tr><td title="${esc(r.asset_uuid)}">${esc(short(r.hostname||r.ip||r.asset_uuid,34))}${r.hostname&&r.ip?' <span class="sub">'+esc(r.ip)+'</span>':''}</td><td class="mono">${r.acr!=null?r.acr:'—'}</td><td class="mono">${N(r.open)}</td><td class="mono">${N(r.breached)}</td><td class="mono">${N(r.crit_breached)}</td><td class="mono">${d1(r.max_over)}</td></tr>`).join('')+'</tbody></table></div>'):'<p class="sub">No overdue findings.</p>';
+    w+='</div><div style="margin-top:14px"><p class="seclbl">worst plugins by overdue findings</p><div class="sevchips" id="sevChips"></div><div id="wpBox"></div></div>';
     w+='<p class="seclbl" style="margin-top:14px">crown jewels · '+crownTxt(cr.acr_min)+'</p>'
-      +(cr.available?(`<p style="margin:0 0 6px;font-size:13px"><b>${N(cr.breached)}</b> open breach${cr.breached==1?'':'es'} on <b>${N(cr.assets_breached)}</b> crown-jewel asset${cr.assets_breached==1?'':'s'} (of <b>${N(cr.assets)}</b> with open findings · <b>${N(cr.open)}</b> open findings)</p>`
+      +(cr.available?(`<p style="margin:0 0 6px;font-size:13px"><b>${N(cr.breached)}</b> overdue finding${cr.breached==1?'':'s'} on <b>${N(cr.assets_breached)}</b> crown-jewel asset${cr.assets_breached==1?'':'s'} (of <b>${N(cr.assets)}</b> with open findings · <b>${N(cr.open)}</b> open findings)</p>`
         +sbar(SEV.map(([k,l,c])=>({l:l,n:(cr.by_sev||{})[k]||0,c:c}))))
         :'<p class="sub">navi.db has no ACR values (assets.acr) — sync assets from Tenable One to rank crown jewels.</p>');
     h+=sec('secWorst','🎯','Worst offenders','Worst offenders — assets, plugins, crown jewels',w);
+  }
+
+  // ---- Mean Time To Repair
+  { const mt=m.mttr||{};
+    let q='';
+    if(!mt.fixes){
+      q='<p class="sub">No closed findings with a fix date yet. MTTR needs fixed findings: build the <b>Fixed</b> table in <a href="/web/settings.html">Settings</a> (or sync vulns including fixed ones), then ▶ Run.</p>';
+    } else {
+      const l9=mt.last_90||{}, p9=mt.prev_90||{}, l3=mt.last_30||{}, cj=mt.crown||{}, dl=mt.delta_90;
+      const tile=(v,l,u,c)=>`<div style="flex:1 1 150px;border:1px solid var(--line);border-top:3px solid ${c||'var(--accent)'};border-radius:10px;padding:10px 12px;background:var(--panel-2)"><div style="font-size:22px;font-weight:800">${v}</div><div style="font-size:12px;font-weight:600">${l}</div><div class="sub" style="font-size:11px">${u||''}</div></div>`;
+      q+='<div style="display:flex;gap:10px;flex-wrap:wrap;margin:4px 0 12px">'
+        +tile(d1(mt.mean),'MTTR — every fix',`median ${d1(mt.median)} · p90 ${d1(mt.p90)} · ${N(mt.fixes)} fixes`)
+        +tile(d1(l9.mean),'MTTR — last 90 days',(dl!=null?(dl<=0?'▼ '+d1(-dl)+' faster':'▲ '+d1(dl)+' slower')+' than the prior 90 days ('+d1(p9.mean)+') · ':'')+N(l9.fixes)+' fixes',dl==null?'':dl<=0?'var(--ok)':'var(--high)')
+        +tile(d1(l3.mean),'MTTR — last 30 days',N(l3.fixes)+' fixes')
+        +tile(cj.available?d1(cj.mean):'—','MTTR — crown jewels',cj.available?crownTxt((m.crown||{}).acr_min)+' · '+N(cj.fixes)+' fixes':'no ACR values in navi.db','var(--crit)')
+        +'</div>';
+      const bs=(mt.by_severity||[]).filter(x=>x.fixes);
+      const pbar=x=>{ if(x.pct_of_sla==null) return '<span class="sub">no SLA</span>'; const w=Math.min(100,x.pct_of_sla), c=x.pct_of_sla>100?'var(--crit)':x.pct_of_sla>75?'var(--high)':'var(--ok)';
+        return `<div style="display:flex;align-items:center;gap:6px;min-width:150px"><div style="flex:1;height:8px;border-radius:99px;background:var(--panel-2);overflow:hidden"><div style="height:100%;width:${Math.max(2,w)}%;background:${c}"></div></div><b class="mono" style="color:${c}">${x.pct_of_sla}%</b></div>`; };
+      q+='<p class="seclbl">MTTR by severity — mean days to repair against the SLA window</p><div style="overflow-x:auto"><table id="mttrSev" class="nocsv"><thead><tr><th>Severity</th><th>SLA</th><th>Fixes</th><th>MTTR (mean)</th><th>MTTR as % of SLA</th><th>Median</th><th>p90</th><th>Last 90 d</th><th>vs prior 90 d</th></tr></thead><tbody>'
+        +bs.map(x=>`<tr><td><span style="color:${SEVC[x.sev]};font-weight:700">●</span> ${SEVL[x.sev]}</td><td class="mono">${x.sla_days!=null?x.sla_days+' d':'—'}</td><td class="mono">${N(x.fixes)}</td><td class="mono"><b>${d1(x.mean)}</b></td><td>${pbar(x)}</td><td class="mono">${d1(x.median)}</td><td class="mono">${d1(x.p90)}</td><td class="mono">${d1(x.last_90_mean)} <span class="sub">(${N(x.last_90_fixes)})</span></td><td class="mono">${x.delta_90==null?'—':`<b style="color:${x.delta_90<=0?'var(--ok)':'var(--high)'}">${x.delta_90<=0?'▼ '+d1(-x.delta_90):'▲ '+d1(x.delta_90)}</b>`}</td></tr>`).join('')
+        +'</tbody></table></div>';
+      const bo=(mt.by_owner||[]).filter(r=>!/: (Ignored|Accepted|Mitigated)$/.test(String(r.seg||'')));
+      q+=`<p class="seclbl" style="margin-top:14px">MTTR by ${esc(tk)} — closed findings on assets tagged with it${mt.owners_total>bo.length?' · the '+N(bo.length)+' with the most fixes of '+N(mt.owners_total):''}</p>`;
+      if(!bo.length) q+=m.has_owner_key?'<p class="sub">No closed findings on tagged assets yet.</p>':`<p class="sub">No “${esc(tk)}” tags in navi.db — pick another tag key in the Filter above, or tag owners (Exposure Routes / Asset Ownership).</p>`;
+      else { const so=(mt.slowest_owner||{}).seg, fo=(mt.fastest_owner||{}).seg, mn=mt.min_fixes_ranked||5;
+        q+='<div style="overflow-x:auto"><table id="mttrOwn"><thead><tr><th>'+esc(tk)+'</th><th>Fixes</th><th>MTTR (mean)</th><th>Median</th><th>p90</th><th></th></tr></thead><tbody>'
+          +bo.map(r=>`<tr style="${r.fixes<mn?'opacity:.6':''}"><td>${esc(short(r.seg,48))}</td><td class="mono">${N(r.fixes)}</td><td class="mono"><b>${d1(r.mean)}</b></td><td class="mono">${d1(r.median)}</td><td class="mono">${d1(r.p90)}</td><td>${r.seg===so?'<span class="badge b-err">slowest</span>':r.seg===fo?'<span class="badge b-appr">fastest</span>':r.fixes<mn?'<span class="sub">&lt; '+mn+' fixes — not ranked</span>':''}</td></tr>`).join('')
+          +'</tbody></table></div>'; }
+      q+='<p class="sub" style="margin-top:8px">MTTR = fix date − first found, averaged over closed findings (mean). Median and p90 show the spread — a few very old fixes pull the mean up. Fix date from '+(m.fixed_source==='fixed'?'<b>fixed.last_fixed</b>':'<b>vulns.last_found</b> on fixed rows (a proxy — build the Fixed table in Settings for real fix dates)')+'. Findings on Ignored / Accepted / Mitigated routes and paths, and findings decided in Tenable, are excluded, as everywhere on this page. The monthly trend is under <a href="#chDays">MTTR trend</a>.</p>';
+    }
+    h+=sec('secMttr','⏱','Mean time to repair','Mean time to repair (MTTR)',q);
   }
 
   // ---- remediation
@@ -403,7 +444,7 @@ function renderPlugins(){
   box.innerHTML=rows.length?('<div style="overflow-x:auto"><table id="wpTbl"><thead><tr><th>Plugin</th><th>Severity</th><th>Past SLA</th><th>Assets</th><th>Open</th><th>Max days over</th></tr></thead><tbody>'
     +rows.map(p=>`<tr><td title="${esc(p.plugin_name||'')}"><span class="mono">${esc(p.plugin_id)}</span> ${esc(short(p.plugin_name||'',40))} ${findingActions({plugin_id:p.plugin_id,source:'SLA'},'🛠')}</td><td><span style="color:${SEVC[p.severity]};font-weight:700">●</span> ${SEVL[p.severity]||esc(p.severity)}</td><td class="mono">${N(p.breached)}</td><td class="mono">${N(p.assets)}</td><td class="mono">${N(p.open)}</td><td class="mono">${d1(p.max_over)}</td></tr>`).join('')+'</tbody></table></div>'
     +'<p class="sub" style="font-size:11.5px;margin:4px 0 0">Top 15'+(SEVF?' '+SEVL[SEVF].toLowerCase():'')+' plugins by open findings past SLA · '+N(m.plugins_breached)+' plugins have at least one.</p>')
-    :`<p class="sub">No ${SEVF?SEVL[SEVF].toLowerCase()+' ':''}plugins with open breaches.</p>`;
+    :`<p class="sub">No ${SEVF?SEVL[SEVF].toLowerCase()+' ':''}plugins with overdue findings.</p>`;
 }
 
 /* per-widget 📧 (shared hMail — same UX as every specialist) */
@@ -413,16 +454,16 @@ function wireMail(){
     const o2=DASH.open_aging||{}; if(!o2.available)return null;
     const rows=(o2.by_severity||[]).map(r=>({severity:r.sev,open:r.open_ct,'past SLA':r.breached,'avg age (d)':r.avg_age_days}))
       .concat((o2.by_owner||[]).map(r=>({severity:tk+': '+r.seg,open:r.open_ct,'past SLA':r.breached,'avg age (d)':''})));
-    return {title:'Open findings vs the SLA clock'+scope, note:'breach rate by severity, then open breaches by '+tk+' · SLA Tracker · point-in-time navi.db snapshot', rows:rows};
+    return {title:'Open findings vs the SLA clock'+scope, note:'overdue rate by severity, then overdue findings by '+tk+' · SLA Tracker · point-in-time navi.db snapshot', rows:rows};
   });
   hMail(document.getElementById('secOutlookHead'), ()=>{
     const m=DASH.metrics||{}; if(!m.by_severity)return null;
-    return {title:'Breach outlook'+scope, note:'open findings due soon / past SLA by severity · SLA Tracker',
+    return {title:'Due soon & overdue'+scope, note:'open findings due soon / past SLA by severity · SLA Tracker',
       rows:m.by_severity.filter(r=>r.open).map(r=>({severity:r.sev,'SLA days':r.sla_days,open:r.open,'past SLA':r.breached,'due ≤7d':r.due_7,'due ≤14d':r.due_14,'due ≤30d':r.due_30}))};
   });
   hMail(document.getElementById('secWorstHead'), ()=>{
     const m=DASH.metrics||{}; if(!(m.worst_assets||[]).length)return null;
-    return {title:'Worst assets by open SLA breaches'+scope, note:'top 15 · SLA Tracker · point-in-time navi.db snapshot',
+    return {title:'Worst assets by overdue findings'+scope, note:'top 15 · SLA Tracker · point-in-time navi.db snapshot',
       rows:m.worst_assets.map(r=>({asset:r.hostname||r.ip||r.asset_uuid,ACR:r.acr!=null?r.acr:'',open:r.open,'past SLA':r.breached,'critical past SLA':r.crit_breached,'max days over':r.max_over}))};
   });
   hMail(document.getElementById('secRemHead'), ()=>{
@@ -444,7 +485,7 @@ function emailComponents(){
     comps.push({title:'Open findings past SLA — by severity',note:'age vs the per-severity SLA window',viz:'bar',
       label_col:'severity',value_col:'past SLA',columns:['severity','past SLA'],
       rows:(oa.by_severity||[]).map(r=>({severity:r.sev,'past SLA':r.breached}))});
-    comps.push({title:'Open SLA breaches by '+tk,viz:'bar',label_col:tk,value_col:'past SLA',columns:[tk,'past SLA'],
+    comps.push({title:'Overdue findings by '+tk,viz:'bar',label_col:tk,value_col:'past SLA',columns:[tk,'past SLA'],
       rows:(oa.by_owner||[]).slice(0,15).map(r=>({[tk]:r.seg,'past SLA':r.breached}))});
   }
   if(rem.available){
@@ -468,7 +509,7 @@ try{ hMailAuto({noWidgets:true, payload:()=>{
 /* NO auto-run — the SLA crunch only happens on ▶ Run. Opening the page PEEKS: the cached
    snapshot for your last view renders at once, or a build still running from before is
    re-attached. Peek never computes anything. */
-document.getElementById('kpi').innerHTML='<div class="setupcard"><div class="big">⏱ Press ▶ Run</div><p class="sub">SLA Tracker crunches open-vuln aging, what’s about to breach, remediation speed and the monthly trend against your SLA windows. The result is cached per navi.db — it builds in the background (you can leave the page) and reopens instantly until navi.db or your SLA policy changes.</p></div>';
+document.getElementById('kpi').innerHTML='<div class="setupcard"><div class="big">⏱ Press ▶ Run</div><p class="sub">SLA Tracker crunches open-vuln aging, what’s about to become overdue, remediation speed and the monthly trend against your SLA windows. The result is cached per navi.db — it builds in the background (you can leave the page) and reopens instantly until navi.db or your SLA policy changes.</p></div>';
 loadView();
 (async()=>{
   const my=++SEQ;

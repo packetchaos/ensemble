@@ -7,7 +7,7 @@
  "problem": "Remediation SLAs are easy to set and hard to measure. Open findings age past their deadline unnoticed, \"fixed within SLA\" is a guess, and nobody can say which owner or team is falling behind — until the audit.",
  "does": "SLA Tracker measures adherence three ways: navi's own Pass / Fail SLA verdict, open findings aged against your per-severity SLA days, and fixed findings — were they fixed in time, and how long did it take. Every view can be segmented by any tag (Owner by default), and a daily snapshot builds the trend.",
  "glance": {
-  "caption": "SLA Tracker's At a glance: SLA adherence %, open findings past SLA by severity, the breach outlook, remediation performance (fixed within SLA, days to fix) and where the breaches are by owner — each card opens its detail.",
+  "caption": "SLA Tracker's At a glance: SLA adherence %, open findings past SLA by severity, what's due soon and overdue, remediation performance (fixed within SLA, days to fix) and where the overdue findings are by owner — each card opens its detail.",
   "note": "Screenshot not included yet: re-capture on your own navi.db with tools/hound_pages_capture.js."
  },
  "capabilities": [
@@ -20,16 +20,20 @@
    "Owner by default, or any tag category and value."
   ],
   [
-   "Where the breaches are",
-   "open breaches by owner or tag, by severity, and the worst assets by open breaches."
+   "Where the overdue findings are",
+   "overdue findings by owner or tag, by severity, and the worst assets by overdue findings."
   ],
   [
-   "Breach outlook",
-   "open findings due within 7, 14 and 30 days, and already past SLA, by severity — before they breach."
+   "Mean time to repair",
+   "MTTR (the mean days from first found to fix) for every fix, the last 30 and 90 days against the 90 before, by severity as a share of its SLA, by owner (slowest and fastest) and on crown jewels."
+  ],
+  [
+   "Due soon and overdue",
+   "open findings due within 7, 14 and 30 days, and already past SLA, by severity — before they become overdue."
   ],
   [
    "Monthly trend charts",
-   "adherence, backlog, new vs fixed, breaches opened, days to fix — each its own widget, full screen on demand."
+   "adherence, backlog, new vs fixed, findings that became overdue, days to fix — each its own widget, full screen on demand."
   ],
   [
    "Daily history",
@@ -42,6 +46,6 @@
  ],
  "how": "SLA Tracker reads findings, the fixed table and your SLA thresholds from your local navi.db and writes no tags. Ages are computed from navi's timestamps (not navi's stored text value). Results are cached per navi.db and SLA policy and rebuilt in the background; the trend lives in the app's own store, not in navi.db.",
  "who": "VM program owners reporting adherence, team leads who need to see their own backlog, and auditors asking for SLA evidence.",
- "better": "Exposure Routes' Owner tags give SLA Tracker its default segments, Explorer › Fixed shows the row-level fixes behind the remediation numbers, Exposure Score counts SLA breaches in its score, and Asset Dossier shows each asset's remediation clock.",
+ "better": "Exposure Routes' Owner tags give SLA Tracker its default segments, Explorer › Fixed shows the row-level fixes behind the remediation numbers, Exposure Score counts overdue findings in its score, and Asset Dossier shows each asset's remediation clock.",
  "cta": "Let SLA Tracker chase the clock — so your deadlines don't slip past unnoticed."
 }

@@ -125,6 +125,18 @@ check(m["crown"]["available"] and m["crown"]["breached"] == 1 and m["crown"]["as
 check(m["fixed_source"] == "fixed" and t["fixed"] == 3 and t["mttr_median"] == 10.0 and t["mttr_mean"] == 19.7,
       "MTTR from fixed.last_fixed: median 10 d, mean 19.7 d")
 check(t["fixed_in_sla"] == 2 and t["fixed_in_sla_pct"] == 66.7, "fixed within SLA (our math): 2 of 3")
+mt = m["mttr"]
+check((mt["fixes"], mt["mean"], mt["median"], mt["p90"]) == (3, 19.7, 10.0, 42.0), "MTTR: mean 19.7 d over 3 fixes, median 10, p90 42")
+check(mt["last_30"]["fixes"] == 0 and (mt["last_90"]["fixes"], mt["last_90"]["mean"]) == (1, 10.0)
+      and (mt["prev_90"]["fixes"], mt["prev_90"]["mean"]) == (2, 24.5) and mt["delta_90"] == -14.5,
+      "MTTR windows by fix date: last 90 d = the April fix (10 d), the 90 d before = March (24.5 d) → 14.5 d faster")
+ms = {r["sev"]: r for r in mt["by_severity"]}
+check(ms["critical"]["pct_of_sla"] == 70 and ms["high"]["pct_of_sla"] == 210 and ms["low"]["pct_of_sla"] is None,
+      "MTTR as % of SLA per severity (7 of 10 d · 42 of 20 d · no fixes)")
+check([(r["seg"], r["fixes"], r["mean"]) for r in mt["by_owner"]] == [("Team B", 2, 26.0), ("Team A", 1, 7.0)],
+      "MTTR by owner (the excluded Accepted-route fix doesn't count)")
+check(mt["slowest_owner"] is None and mt["min_fixes_ranked"] == 5, "owners need 5 fixes before one is called slowest")
+check(mt["crown"]["available"] and (mt["crown"]["fixes"], mt["crown"]["mean"]) == (1, 7.0), "MTTR on crown jewels")
 check(m["worst_assets"][0]["hostname"] == "db1" and m["worst_assets"][0]["breached"] == 2, "worst asset = db1")
 check({p["plugin_id"] for p in m["worst_plugins"]} == {"p1", "p4", "p6"}, "worst plugins = the breached ones")
 
@@ -144,6 +156,7 @@ ds = sla.dashboard(P, "Owner", "Team B", now_jd=NOW)
 check(ds["scoped"] and ds["open_aging"]["open"] == 3 and ds["metrics"]["crown"]["breached"] == 0,
       "Filter Owner = Team B scopes every number")
 check(sla.dashboard(P, "Owner", "Nobody", now_jd=NOW)["tag_value"] is None, "a stale filter value is dropped")
+check(ds["metrics"]["mttr"]["mean"] == 26.0, "the filter scopes MTTR too (Team B: 42 d and 10 d)")
 
 # ---------------------------------------------------------------- fix-date fallback
 P2 = make(os.path.join(TMP, "nofixed.db"), with_fixed=False)
