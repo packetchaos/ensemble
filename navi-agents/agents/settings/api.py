@@ -14,7 +14,7 @@ from core.errors import swallowed as _swallowed  # no silent excepts
 import os
 import urllib.parse
 
-from core import cli_jobs, config_store, crown, db, downloads, gates, hx_optimize, llm, navi_cli, security, tagname
+from core import cli_jobs, config_store, crown, slaclock, db, downloads, gates, hx_optimize, llm, navi_cli, security, tagname
 
 # Environment variables surfaced on the page. secret=True → value is masked and never
 # echoed back; an empty submit for a secret means "leave unchanged" (don't wipe it).
@@ -82,6 +82,11 @@ _ENV_FIELDS = [
     {"key": crown.ENV, "label": "Crown-jewel ACR", "num": True, "section": "crown",
      "help": "An asset with an ACR at or above this is a crown jewel — on EVERY page (default %d). "
              "Whole numbers 1–10. Changing it rebuilds every cached result." % crown.DEFAULT},
+    {"key": slaclock.ENV_CLOCK, "label": "SLA clock starts at", "section": "sla_clock",
+     "help": "When a finding's SLA clock starts: first_seen (default), seen_and_patch (later of first seen and "
+             "patch published — recommended), patch_published, vuln_published. Changing it rebuilds SLA Tracker."},
+    {"key": slaclock.ENV_FIX, "label": "SLA fix date", "section": "sla_clock",
+     "help": "What counts as the fix date for closed findings: fixed (fixed.last_fixed, default) or last_seen."},
     {"key": "NAVI_DB_PATH", "group": "data", "label": "navi.db path", "guarded": True,
      "help": "Absolute path to navi's database (must be an existing SQLite file). Blank = the "
              "bundled sample. Changing it needs a local (loopback) browser and a confirmation."},
@@ -191,6 +196,7 @@ def status(p):
             "downloads": downloads.status(),
             "tag_prefix": tagname.status(),
             "crown": crown.definition(),
+            "sla_clock": slaclock.definition(),
             "config": config_store.info()}, 200
 
 
@@ -291,6 +297,13 @@ def set_env(p):
                 invalid[k] = err
                 continue
             v = "" if n in (None, crown.DEFAULT) else str(n)      # the default = unset
+        if k in (slaclock.ENV_CLOCK, slaclock.ENV_FIX):
+            good, n, err = (slaclock.valid_clock if k == slaclock.ENV_CLOCK else slaclock.valid_fix)(v)
+            if not good:
+                invalid[k] = err
+                continue
+            dflt = slaclock.DEFAULT_CLOCK if k == slaclock.ENV_CLOCK else slaclock.DEFAULT_FIX
+            v = "" if n in (None, dflt) else n                     # the default = unset
         if k == "NAVI_ALERT_EMAIL" and v:
             norm, err = navi_cli.clean_recipients(v)
             if err:

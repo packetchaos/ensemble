@@ -28,6 +28,10 @@
    "MTTR (the mean days from first found to fix) for every fix, the last 30 and 90 days against the 90 before, by severity as a share of its SLA, by owner (slowest and fastest) and on crown jewels."
   ],
   [
+   "Choose when the SLA clock starts",
+   "first seen (the default), the later of first seen and patch published (no finding is late before a fix exists, and an old patch never back-dates a new finding), patch published, or vulnerability published — and count the fix at the fixed date or the last time it was seen. Set it in Settings."
+  ],
+  [
    "Due soon and overdue",
    "open findings due within 7, 14 and 30 days, and already past SLA, by severity — before they become overdue."
   ],

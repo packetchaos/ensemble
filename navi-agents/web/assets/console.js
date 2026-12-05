@@ -1464,6 +1464,7 @@ const AGENT_INTRO = {
    "<b>Segment by anything<\/b> — Owner by default, or any tag category and value.",
    "<b>Where the overdue findings are<\/b> — overdue findings by owner or tag, by severity, and the worst assets by overdue findings.",
    "<b>Mean time to repair<\/b> — MTTR (the mean days from first found to fix) for every fix, the last 30 and 90 days against the 90 before, by severity as a share of its SLA, by owner (slowest and fastest) and on crown jewels.",
+   "<b>Choose when the SLA clock starts<\/b> — first seen (the default), the later of first seen and patch published (no finding is late before a fix exists, and an old patch never back-dates a new finding), patch published, or vulnerability published — and count the fix at the fixed date or the last time it was seen. Set it in Settings.",
    "<b>Due soon and overdue<\/b> — open findings due within 7, 14 and 30 days, and already past SLA, by severity — before they become overdue.",
    "<b>Monthly trend charts<\/b> — adherence, backlog, new vs fixed, findings that became overdue, days to fix — each its own widget, full screen on demand.",
    "<b>Daily history<\/b> — an unscoped run records the day's point, so trends build without extra work.",

@@ -106,7 +106,10 @@ def config_signature(db_path=None, sig=None) -> str:
         _CFG_MEM[k] = _json.dumps({"th": _read_thresholds(db_path), "engine": _sla.ENGINE_VERSION,
                                    "crown": __import__("core.crown", fromlist=["threshold"]).threshold(), "due": list(_sla.DUE_WINDOWS)},
                                   sort_keys=True)
-    return _CFG_MEM[k]
+    # the SLA clock (Settings → SLA policy) lives in the environment, not navi.db: read it on every
+    # call so changing it rebuilds the cached result even when navi.db hasn't moved
+    from core import slaclock
+    return _CFG_MEM[k] + "|" + slaclock.sig()
 
 
 def _view(tag_key=None, tag_value=None):

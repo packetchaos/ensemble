@@ -412,10 +412,11 @@ _NORM = "julianday(substr(replace(replace(%s,'T',' '),'Z',''),1,19))"
 _QUOTED = _re.compile(r"'([^']*)'")
 DUE_WINDOWS = (7, 14, 30)
 from core import crown as _crown   # the one crown-jewel definition (Settings, default 8)
+from core import slaclock as _clock   # when the SLA clock starts / what the fix date is (Settings)
 TREND_MONTHS = 24
 OVERDUE_BUCKETS = ((30, "1–30 d over"), (90, "31–90 d over"), (180, "91–180 d over"),
                    (None, "> 180 d over"))
-ENGINE_VERSION = 3          # 3: metrics.mttr — Mean Time To Repair (windows, owners, crown jewels)
+ENGINE_VERSION = 4          # 3: metrics.mttr · 4: the SLA clock (core/slaclock: start + fix-date basis)
 
 
 def _kbn_avg(xs):
@@ -622,6 +623,41 @@ def compute(path=None, tag_key=None, tag_value=None, top=12, now_jd=None, rdy=No
         acols = _cols(con, "assets") if "assets" in tables else set()
         month = _Month()
 
+        # ---- the SLA clock (core/slaclock, Settings → SLA policy): when a finding's clock starts.
+        # first_seen → first_found. Otherwise each plugin's date (patch / vulnerability published)
+        # is read once from navi's plugins table; a finding whose plugin has none keeps first seen.
+        basis, fix_basis = _clock.clock(), _clock.fix_date()
+        bcol = _clock.CLOCKS[basis]["column"]
+        pcols = _cols(con, "plugins") if "plugins" in tables else set()
+        clock_ok = bcol is None or bcol in pcols
+        pstart = {}
+        if bcol and clock_ok:
+            for pid0, jd0 in con.execute("SELECT plugin_id, %s FROM plugins WHERE %s IS NOT NULL" % (_NORM % bcol, bcol)):
+                if pid0 is not None and jd0 is not None:
+                    pstart[str(pid0)] = jd0
+        CK = {"fallback": 0, "moved_later": 0, "moved_earlier": 0, "counted": 0}
+        use_dates = bool(bcol and clock_ok)
+
+        def start(jff, pid):
+            """The finding's SLA clock start (julian day) for the chosen basis."""
+            if jff is None or not use_dates:
+                return jff
+            CK["counted"] += 1
+            p = pstart.get(str(pid)) if pid is not None else None
+            if p is None:
+                CK["fallback"] += 1               # no date for this plugin → first seen
+                return jff
+            if basis == "seen_and_patch":
+                if p > jff:
+                    CK["moved_later"] += 1        # seen before a fix existed → clock waits for the patch
+                    return p
+                return jff                        # patch already out when first seen → first seen
+            if p < jff:
+                CK["moved_earlier"] += 1
+            elif p > jff:
+                CK["moved_later"] += 1
+            return p
+
         # ---- tags for the chosen key: segment list per asset (dup rows kept — the SQL JOIN
         #      counts each), and the scope set when a value is chosen
         seg_of, scope = {}, None
@@ -686,9 +722,10 @@ def compute(path=None, tag_key=None, tag_value=None, top=12, now_jd=None, rdy=No
                 t = T[m] = [0, 0, 0, 0, [], 0]
             return t
 
-        def fixed_event(au, sev, jff, jfix):
+        def fixed_event(au, sev, jff, jfix, pid=None):
             thr = th.get(sev)
-            dur = jfix - jff
+            js = start(jff, pid)
+            dur = jfix - js
             if dur < 0:
                 dur = 0.0
             tm(month(jff))[0] += 1
@@ -716,7 +753,7 @@ def compute(path=None, tag_key=None, tag_value=None, top=12, now_jd=None, rdy=No
                     t[5] += 1
                     s["fx_in"] += 1
                 else:
-                    tm(month(jff + thr))[2] += 1
+                    tm(month(js + thr))[2] += 1
                     t[3] += 1
 
         # ---------------- pass 1: vulns
@@ -744,14 +781,15 @@ def compute(path=None, tag_key=None, tag_value=None, top=12, now_jd=None, rdy=No
                         continue
                 if st == "fixed":
                     if jff is not None and jlf is not None:
-                        fixed_event(au, sev, jff, jlf)
+                        fixed_event(au, sev, jff, jlf, pid)
                     continue
                 if not vfs_ok:
                     continue
                 s = S[sev]
                 thr = th.get(sev)
                 s["open"] += 1
-                age = (now_jd - jff) if jff is not None else None
+                js = start(jff, pid)
+                age = (now_jd - js) if js is not None else None
                 br = False
                 if age is not None:
                     s["ages"].append(age)
@@ -793,8 +831,8 @@ def compute(path=None, tag_key=None, tag_value=None, top=12, now_jd=None, rdy=No
                         s["max_over"] = over
                     over_b[0 if over <= 30 else 1 if over <= 90 else 2 if over <= 180 else 3] += 1
                     if oldest is None or over > oldest[0]:
-                        oldest = (over, au, pid, sev, age, pn)
-                    tm(month(jff + thr))[2] += 1
+                        oldest = (over, au, pid, sev, age, pn, jff)
+                    tm(month(js + thr))[2] += 1
                     a[1] += 1
                     if a[2] is None or over > a[2]:
                         a[2] = over
@@ -833,17 +871,20 @@ def compute(path=None, tag_key=None, tag_value=None, top=12, now_jd=None, rdy=No
                    "pass_fail" if "pass_fail" in fcols else "NULL",
                    (_NORM % "first_found") if "first_found" in fcols else "NULL",
                    (_NORM % "last_fixed") if "last_fixed" in fcols else "NULL",
-                   "last_fixed" if "last_fixed" in fcols else "NULL"]
+                   "last_fixed" if "last_fixed" in fcols else "NULL",
+                   (_NORM % "last_found") if (fix_basis == "last_seen" and "last_found" in fcols) else "NULL"]
             rows = _timed(con, "SELECT %s FROM fixed WHERE lower(severity) IN %s" % (", ".join(sel), _SEV_IN))
-            for au, pid, sev, st, pf, jff, jlf, lf_raw in rows:
+            for au, pid, sev, st, pf, jff, jlf, lf_raw, jls in rows:
                 if scope is not None and au not in scope:
                     continue
                 if f_pid and pid is not None:
                     ex = EX.get(au)
                     if ex and str(pid) in ex:
                         continue
-                if fixed_src == "fixed" and st == "fixed" and jff is not None and jlf is not None:
-                    fixed_event(au, sev, jff, jlf)
+                if fixed_src == "fixed" and st == "fixed" and jff is not None:
+                    jfx = jls if (fix_basis == "last_seen" and jls is not None) else jlf
+                    if jfx is not None:
+                        fixed_event(au, sev, jff, jfx, None if pid is None else str(pid))
                 if pf is None:
                     continue
                 pfs = str(pf)
@@ -967,11 +1008,12 @@ def compute(path=None, tag_key=None, tag_value=None, top=12, now_jd=None, rdy=No
         keep_p = _top_pids(wp, 15)
         ob = None
         if oldest:
-            over, au, pid, sev, age, pn = oldest
+            over, au, pid, sev, age, pn, jff0 = oldest
             hn, ip, _a = ainfo.get(au, (None, None, None))
             ob = {"days_over": rnd1(over), "age_days": rnd1(age), "severity": sev, "plugin_id": pid,
                   "plugin_name": pn, "asset_uuid": au, "hostname": hn, "ip": ip,
-                  "first_found": _jd_iso(now_jd - age)}
+                  "first_found": _jd_iso(jff0) if jff0 is not None else None,
+                  "clock_start": _jd_iso(now_jd - age)}
         fx_n = len(all_durs)
         now_m = month(now_jd)
         out["metrics"] = {
@@ -1043,6 +1085,17 @@ def compute(path=None, tag_key=None, tag_value=None, top=12, now_jd=None, rdy=No
                          "basis": "reconstructed from finding dates in navi.db"}
         out["trend"] = trend
         out["engine"] = {"v": ENGINE_VERSION, "now_jd": now_jd}
+        out["clock"] = {"basis": basis, "label": _clock.CLOCKS[basis]["label"], "short": _clock.CLOCKS[basis]["short"],
+                        "column": bcol, "available": clock_ok, "plugins_dated": len(pstart),
+                        "findings": CK["counted"], "fallback": CK["fallback"],
+                        "moved_later": CK["moved_later"], "moved_earlier": CK["moved_earlier"],
+                        "fix_date": fix_basis, "fix_label": _clock.FIX_DATES[fix_basis]["label"],
+                        "fix_date_used": ("last_seen" if (fix_basis == "last_seen" or fixed_src == "vulns") else
+                                          "fixed" if fixed_src == "fixed" else None),
+                        "note": ("" if clock_ok else
+                                 "navi.db has no plugins.%s — every finding uses first seen. %s" % (
+                                     bcol, "Install navi 8.8.4+ and sync vulns." if bcol == "vuln_publication_date"
+                                     else "Sync vulns so navi fills the plugins table."))}
     finally:
         con.close()
     return out

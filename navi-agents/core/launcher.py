@@ -115,6 +115,8 @@ def _db_sig():
             out.append(None)
     from core import crown                   # a new crown-jewel line drops every cached answer
     out.append(crown.sig())
+    from core import slaclock                # so does a new SLA clock (anything that read SLA numbers)
+    out.append(slaclock.sig())
     return tuple(out)
 
 

@@ -80,6 +80,10 @@ const SEVL={critical:'Critical',high:'High',medium:'Medium',low:'Low'};
 const fnum=n=>(n==null?'—':Number(n).toLocaleString());
 const N=fnum, pc=(a,b)=>b?Math.round(100*(a||0)/b):0;
 const d1=v=>v==null?'—':(Math.round(v*10)/10).toLocaleString()+' d';
+/* the SLA clock (Settings → SLA policy, core/slaclock): what "age" and "days to fix" count from */
+const CK=()=>(typeof DASH!=='undefined'&&DASH&&DASH.clock)||{basis:'first_seen'};
+const ckS=()=>CK().basis==='first_seen'||CK().available===false?'first found':'the SLA clock start ('+CK().short+')';
+const fixLS=m=>CK().fix_date_used==='last_seen'&&m.fixed_source==='fixed';
 const short=(s,n)=>{ s=String(s==null?'':s); return s.length>n?s.slice(0,n-1)+'…':s; };
 function bar(label,pct,color,right){ const w=Math.max(2,Math.min(100,Math.round(pct||0)));
   return `<div class="barrow"><div class="bl" title="${esc(label)}">${esc(label)}</div><div class="track"><div class="bar" style="width:${w}%;background:${color}"></div></div><div class="bv">${right||''}</div></div>`; }
@@ -160,13 +164,13 @@ function renderMetrics(){
   const m=DASH.metrics||{}, t=m.totals||{}, oa=DASH.open_aging||{}, vd=DASH.verdict||{}, rem=DASH.remediation||{};
   const th=(DASH.readiness||{}).thresholds||{}, ob=m.oldest_breach, cr=m.crown||{};
   const bo=(oa.by_owner||[]).filter(r=>+r.breached>0&&!/: (Ignored|Accepted|Mitigated)$/.test(String(r.seg||''))), wa=(m.worst_assets||[])[0], wp=(m.worst_plugins||[])[0];
-  const lf=lastFull(), src=m.fixed_source==='fixed'?'navi’s fixed table (last_fixed)':m.fixed_source==='vulns'?'vulns.last_found on fixed rows (proxy)':'—';
+  const lf=lastFull(), src=fixLS(m)?'navi’s fixed table (last_found — last seen, per Settings)':m.fixed_source==='fixed'?'navi’s fixed table (last_fixed)':m.fixed_source==='vulns'?'vulns.last_found on fixed rows (proxy)':'—';
   const any=!!(t.open||t.fixed), within=(t.open||0)-(t.breached||0), nz=parts=>parts.filter(p=>p.value);
   const SV={critical:'crit',high:'high',medium:'med',low:'low'}, BCK=['low','med','high','crit'];
   document.getElementById('kpi').innerHTML='<p class="sub" style="margin:2px 0 0">Click a number to jump to it; a severity filters the worst-plugins table.</p><div id="glxSla"></div>';
   renderGlance('glxSla', [
     {title:'Compliance now', t:'Bar: open findings by SLA clock — days left = SLA days − age.',
-     hero:{v:t.within_pct!=null?t.within_pct+'%':'—', l:'open findings within SLA', u:`${N(within)} of ${N(t.open)} open`, t:'open/reopened findings whose age (now − first found) is inside their severity’s SLA window', sev:'none', zero:false, href:'#secOpen'},
+     hero:{v:t.within_pct!=null?t.within_pct+'%':'—', l:'open findings within SLA', u:`${N(within)} of ${N(t.open)} open`, t:'open/reopened findings whose age (now − '+ckS()+') is inside their severity’s SLA window', sev:'none', zero:false, href:'#secOpen'},
      bar:any?nz([{label:'past SLA',value:t.breached||0,color:'crit'},{label:'due ≤ 7 d',value:t.due_7||0,color:'high'},{label:'due 8–30 d',value:(t.due_30||0)-(t.due_7||0),color:'med'},{label:'> 30 d left',value:within-(t.due_30||0),color:'ok'}]):null,
      chips:[{v:N(t.breached), l:'open findings past SLA', u:`on ${N(t.assets_breached)} assets · ${N(m.plugins_breached)} plugins`, t:`${N(t.breached)} open findings past SLA — on ${N(t.assets_breached)} assets · ${N(m.plugins_breached)} plugins · overdue = an open finding older than its severity’s SLA days`, sev:'crit', href:'#secOpen'},
             {v:N(t.due_7), l:'due within 7 days', u:`${N(t.due_14)} within 14 · ${N(t.due_30)} within 30 — not overdue yet`, t:`${N(t.due_7)} due within 7 days — ${N(t.due_14)} within 14 · ${N(t.due_30)} within 30 — not overdue yet · open, inside SLA, with ≤ N days left on the clock`, sev:'high', href:'#secOutlook'},
@@ -182,7 +186,7 @@ function renderMetrics(){
             {v:lf?((lf.fixed-lf.new)>=0?'−':'+')+N(Math.abs(lf.fixed-lf.new)):'—', l:'backlog change, last full month', u:lf?`${lf.month}: ${N(lf.new)} new · ${N(lf.fixed)} fixed`:'', t:(lf?`${lf.month}: ${N(lf.new)} new · ${N(lf.fixed)} fixed · `:'')+'new findings (first found) minus fixed findings in the last complete month — reconstructed from finding dates', sev:lf&&lf.fixed>=lf.new?'ok':'high', zero:!lf, href:'#secTrend'}]},
     (()=>{ const mt=m.mttr||{}, l9=mt.last_90||{}, l3=mt.last_30||{}, cj=mt.crown||{}, so=mt.slowest_owner, dl=mt.delta_90;
       const sv=x=>x.pct_of_sla==null?'info':x.pct_of_sla>100?'crit':x.pct_of_sla>75?'high':'ok';
-      return {title:'Mean time to repair', t:'MTTR = days from first found to the fix date, averaged over closed findings. Fix date from '+src+'.',
+      return {title:'Mean time to repair', t:'MTTR = days from '+ckS()+' to the fix date, averaged over closed findings. Fix date from '+src+'.',
         hero:{v:mt.mean!=null?d1(mt.mean):'—', l:'mean time to repair (MTTR)', u:mt.fixes?`median ${d1(mt.median)} · p90 ${d1(mt.p90)} · ${N(mt.fixes)} fixes`:'no closed findings with a fix date', sev:'info', zero:!mt.fixes, href:'#secMttr'},
         chips:[{v:l9.mean!=null?d1(l9.mean):'—', l:'MTTR, last 90 days', u:dl!=null?`${dl<=0?'▼ '+d1(-dl)+' faster':'▲ '+d1(dl)+' slower'} than the 90 days before · ${N(l9.fixes)} fixes`:`${N(l9.fixes)} fixes`, sev:dl==null?'info':dl<=0?'ok':'high', zero:!l9.fixes, href:'#secMttr'},
                {v:l3.mean!=null?d1(l3.mean):'—', l:'MTTR, last 30 days', u:`${N(l3.fixes)} fixes`, sev:'info', zero:!l3.fixes, href:'#secMttr'},
@@ -203,11 +207,11 @@ function sbar(parts){ const tot=parts.reduce((s,p)=>s+p.n,0)||1;
     `<div class="slg">${parts.filter(p=>p.n).map(p=>`<span><i style="background:${p.c}"></i>${esc(p.l)} <b>${N(p.n)}</b></span>`).join('')}</div>`; }
 function renderDefs(){
   const m=DASH.metrics||{};
-  const src=m.fixed_source==='fixed'?'<b>fixed.last_fixed</b> (navi’s fixed table)':m.fixed_source==='vulns'?'<b>vulns.last_found</b> on state = fixed rows — the last time the finding was seen, a proxy for the fix date (build the Fixed table in Settings for the real date)':'— (no closed findings with dates)';
+  const src=fixLS(m)?'<b>fixed.last_found</b> — the last time the finding was seen (Settings → SLA policy → fix date: last seen)':m.fixed_source==='fixed'?'<b>fixed.last_fixed</b> (navi’s fixed table)':m.fixed_source==='vulns'?'<b>vulns.last_found</b> on state = fixed rows — the last time the finding was seen, a proxy for the fix date (build the Fixed table in Settings for the real date)':'— (no closed findings with dates)';
   document.getElementById('defs').innerHTML=`<details class="defs" style="margin-top:10px"><summary>How these numbers are computed</summary><ul>
-    <li><b>Age</b> = now − first found. <b>Overdue (past SLA)</b> = an open or reopened finding whose age is greater than its severity’s SLA days.</li>
+    <li><b>Age</b> = now − ${esc(ckS())}${CK().basis!=='first_seen'&&CK().available!==false?' — '+esc(CK().label)+'; a finding whose plugin has no such date counts from first found (Settings → SLA policy)':''}. <b>Overdue (past SLA)</b> = an open or reopened finding whose age is greater than its severity’s SLA days.</li>
     <li><b>Due within N days</b> = open, not yet overdue, SLA days − age ≤ N. <b>Approaching</b> (legacy) = age over 80% of the window.</li>
-    <li><b>Days to fix</b> = fix date − first found, on closed findings. Fix date is ${src}. <b>Fixed within SLA</b> is that number ≤ SLA days — our math; <b>navi verdict</b> is navi’s own Pass/Fail from <span class="mono">sla calculate</span>.</li>
+    <li><b>Days to fix</b> = fix date − ${esc(ckS())}, on closed findings. Fix date is ${src}. <b>Fixed within SLA</b> is that number ≤ SLA days — our math; <b>navi verdict</b> is navi’s own Pass/Fail from <span class="mono">sla calculate</span>.</li>
     <li><b>Mean time to repair (MTTR)</b> = the mean of days to fix over every closed finding (the industry MTTR); median and p90 show the spread. <b>Last 30 / last 90 days</b> = fixes made in that window, compared with the 90 days before. <b>MTTR as % of SLA</b> = a severity’s MTTR ÷ its SLA days — over 100% means the average fix lands after the SLA window. Owners need ${'5'}+ fixes before one is called slowest or fastest.</li>
     <li><b>Crown jewels</b> = assets with ${crownTxt(m.crown?m.crown.acr_min:null)} (Settings → Crown jewels). Findings on <b>Ignored / Accepted / Mitigated</b> routes &amp; paths are excluded from every number${m.totals&&m.totals.excluded?' ('+N(m.totals.excluded)+' open finding(s) now)':''}.</li>
     <li>Numbers are as of <b>${esc(m.as_of||'—')}</b> (UTC) over navi.db as last synced.</li></ul></details>`;
@@ -254,7 +258,7 @@ function trendCharts(){
     out.push({id:'chBacklog',nav:'Backlog',title:'Open backlog at month end',sub:'open findings, and how many of them were past SLA',labels:L,basis:b,series:[{name:'open backlog',vals:col('backlog'),color:'var(--accent)'},{name:'past SLA',vals:col('breached_backlog'),color:'var(--crit)'}],opts:{partial:true}});
     out.push({id:'chNewFixed',nav:'New vs fixed',title:'New vs fixed per month',sub:'first found vs fixed in the month',labels:L,basis:b,series:[{name:'new',vals:col('new'),color:'var(--high)',kind:'bar'},{name:'fixed',vals:col('fixed'),color:'var(--ok)',kind:'bar'}],opts:{partial:true}});
     out.push({id:'chBreaches',nav:'Overdue / mo',title:'Findings that became overdue, per month',sub:'findings whose SLA clock ran out that month (open or fixed late)',labels:L,basis:b,series:[{name:'became overdue',vals:col('breaches_opened'),color:'var(--crit)',kind:'bar'}],opts:{partial:true}});
-    out.push({id:'chDays',nav:'MTTR trend',title:'Mean time to repair — fixes closed that month',sub:'MTTR (mean) and median of fix date − first found',labels:L,basis:b,series:[{name:'MTTR (mean)',vals:col('mttr_mean'),color:'var(--accent)'},{name:'median',vals:col('mttr_median'),color:'var(--ink-3)',dash:true}],opts:{partial:true,unit:' d'}});
+    out.push({id:'chDays',nav:'MTTR trend',title:'Mean time to repair — fixes closed that month',sub:'MTTR (mean) and median of fix date − '+ckS(),labels:L,basis:b,series:[{name:'MTTR (mean)',vals:col('mttr_mean'),color:'var(--accent)'},{name:'median',vals:col('mttr_median'),color:'var(--ink-3)',dash:true}],opts:{partial:true,unit:' d'}});
     out.push({id:'chInSla',nav:'Fixed in SLA',title:'Fixed within SLA — fixes closed that month',sub:'% of that month’s fixes with days to fix ≤ SLA days',labels:L,basis:b,series:[{name:'fixed within SLA',vals:col('fixed_in_sla_pct'),color:'var(--ok)'}],opts:{partial:true,pct:true,unit:'%'}});
   }
   const H=(HIST||[]).filter(p=>p.metrics&&p.metrics.open_total!=null);
@@ -314,6 +318,13 @@ function render(){
        :('🌐 All assets — headline numbers are the whole estate; use <b>Filter</b> to scope them to one '+esc(DASH.tag_key||'value')))
     +'</div>'+(DASH.tag_value?'<button class="btn ghost sm" id="clearScope" style="margin-left:auto">✕ clear filter</button>':'')+'</div>'
     +(oa.available&&oa.excluded?('<p class="sub" style="margin:6px 0 0">✓ <b>'+N(oa.excluded)+'</b> open finding'+(oa.excluded==1?'':'s')+' on <b>Ignored / Accepted / Mitigated</b> routes &amp; paths excluded from these SLA numbers — formally handled risk doesn\'t count against the clock.</p>'):'');
+  { const c=CK(); const el=document.getElementById('scope');
+    if(c&&c.basis){ const fb=c.findings?Math.round(100*(c.fallback||0)/c.findings):0;
+      el.insertAdjacentHTML('beforeend','<p class="sub" style="margin:6px 0 0">⏲ <b>SLA clock:</b> '+esc(c.label||'First seen')
+        +(c.available===false?' — <b style="color:var(--warn,#e7c66b)">'+esc(c.note||'not available')+'</b>'
+          :c.basis!=='first_seen'?' · '+N(c.findings)+' findings timed'+(c.moved_later?' · '+N(c.moved_later)+' started later than first found':'')+(c.moved_earlier?' · '+N(c.moved_earlier)+' started earlier':'')
+            +(c.fallback?' · <b>'+N(c.fallback)+'</b> ('+fb+'%) have no '+esc(c.basis==='vuln_published'?'publication':'patch')+' date and use first found':''):'')
+        +' · fix date: '+esc((c.fix_label||'').toLowerCase())+' · <a href="/web/settings.html#secSla">change in Settings</a></p>'); } }
   renderMetrics(); renderDefs();
 
   let h='';
@@ -343,7 +354,7 @@ function render(){
     const obk=m.overdue_buckets||[], mx=Math.max(1,...obk.map(b=>b.n));
     obk.forEach((b,i)=>{ u+=bar(b.label,100*b.n/mx,['#e7c66b','#e0913a','var(--crit)','#8b1e3f'][i],`${N(b.n)} finding${b.n==1?'':'s'}`); });
     u+='</div><div>';
-    if(ob) u+=`<p class="seclbl">most overdue finding</p><p style="margin:0;font-size:13px"><b>${d1(ob.days_over)}</b> past SLA · ${SEVL[ob.severity]||esc(ob.severity)} · first found ${esc(ob.first_found||'—')} (${d1(ob.age_days)} ago)<br><span class="sub">${esc(ob.hostname||ob.ip||ob.asset_uuid)} · ${esc(ob.plugin_id||'')} ${esc(ob.plugin_name||'')}</span></p>`;
+    if(ob) u+=`<p class="seclbl">most overdue finding</p><p style="margin:0;font-size:13px"><b>${d1(ob.days_over)}</b> past SLA · ${SEVL[ob.severity]||esc(ob.severity)} · first found ${esc(ob.first_found||'—')}${ob.clock_start&&ob.clock_start!==ob.first_found?' · clock started '+esc(ob.clock_start):''} (${d1(ob.age_days)} on the clock)<br><span class="sub">${esc(ob.hostname||ob.ip||ob.asset_uuid)} · ${esc(ob.plugin_id||'')} ${esc(ob.plugin_name||'')}</span></p>`;
     u+='</div></div>';
     h+=sec('secOutlook','⏳','Due soon & overdue','Due soon and overdue',u);
 
@@ -388,7 +399,7 @@ function render(){
         q+='<div style="overflow-x:auto"><table id="mttrOwn"><thead><tr><th>'+esc(tk)+'</th><th>Fixes</th><th>MTTR (mean)</th><th>Median</th><th>p90</th><th></th></tr></thead><tbody>'
           +bo.map(r=>`<tr style="${r.fixes<mn?'opacity:.6':''}"><td>${esc(short(r.seg,48))}</td><td class="mono">${N(r.fixes)}</td><td class="mono"><b>${d1(r.mean)}</b></td><td class="mono">${d1(r.median)}</td><td class="mono">${d1(r.p90)}</td><td>${r.seg===so?'<span class="badge b-err">slowest</span>':r.seg===fo?'<span class="badge b-appr">fastest</span>':r.fixes<mn?'<span class="sub">&lt; '+mn+' fixes — not ranked</span>':''}</td></tr>`).join('')
           +'</tbody></table></div>'; }
-      q+='<p class="sub" style="margin-top:8px">MTTR = fix date − first found, averaged over closed findings (mean). Median and p90 show the spread — a few very old fixes pull the mean up. Fix date from '+(m.fixed_source==='fixed'?'<b>fixed.last_fixed</b>':'<b>vulns.last_found</b> on fixed rows (a proxy — build the Fixed table in Settings for real fix dates)')+'. Findings on Ignored / Accepted / Mitigated routes and paths, and findings decided in Tenable, are excluded, as everywhere on this page. The monthly trend is under <a href="#chDays">MTTR trend</a>.</p>';
+      q+='<p class="sub" style="margin-top:8px">MTTR = fix date − '+esc(ckS())+', averaged over closed findings (mean). Median and p90 show the spread — a few very old fixes pull the mean up. Fix date from '+(m.fixed_source==='fixed'?'<b>fixed.last_fixed</b>':'<b>vulns.last_found</b> on fixed rows (a proxy — build the Fixed table in Settings for real fix dates)')+'. Findings on Ignored / Accepted / Mitigated routes and paths, and findings decided in Tenable, are excluded, as everywhere on this page. The monthly trend is under <a href="#chDays">MTTR trend</a>.</p>';
     }
     h+=sec('secMttr','⏱','Mean time to repair','Mean time to repair (MTTR)',q);
   }

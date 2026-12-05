@@ -318,6 +318,64 @@ finally:
     history._DATA_DIR = _old
 
 
+# ---------------------------------------------------------------- the SLA clock (core/slaclock)
+# critical SLA = 10 d. v1: first seen 30 d ago, patch 5 d ago, vuln published 100 d ago.
+# v2: first seen 5 d ago, patch 400 d ago, vuln published 3 d ago. v3: no plugin dates, first seen 20 d ago.
+from core import slaclock  # noqa: E402
+PC = os.path.join(TMP, "clock.db")
+c = sqlite3.connect(PC)
+c.executescript("""
+CREATE TABLE sla (critical TEXT, high TEXT, medium TEXT, low TEXT); INSERT INTO sla VALUES ('10','20','30','40');
+CREATE TABLE vulns (asset_uuid TEXT, plugin_id TEXT, plugin_name TEXT, severity TEXT, state TEXT, first_found TEXT, last_found TEXT);
+CREATE TABLE assets (uuid TEXT, hostname TEXT, ip_address TEXT, acr TEXT);
+CREATE TABLE tags (tag_id INTEGER PRIMARY KEY, asset_uuid TEXT, tag_key TEXT, tag_value TEXT);
+CREATE TABLE plugins (plugin_id TEXT PRIMARY KEY, publication_date TEXT, patch_publication_date TEXT, vuln_publication_date TEXT);
+CREATE TABLE fixed (asset_uuid TEXT, plugin_id TEXT, severity TEXT, state TEXT, first_found TEXT,
+                    last_found TEXT, last_fixed TEXT, delta TEXT, pass_fail TEXT);""")
+c.execute("INSERT INTO assets VALUES ('a1','h1','10.0.0.1',NULL)")
+for pid, ff in (("A", 30), ("B", 5), ("C", 20)):
+    c.execute("INSERT INTO vulns VALUES ('a1',?,?,?,?,?,?)", (pid, "n" + pid, "critical", "open", iso(ff), iso(0)))
+c.execute("INSERT INTO plugins VALUES ('A',' ',?,?)", (iso(5), iso(100)))
+c.execute("INSERT INTO plugins VALUES ('B',' ',?,?)", (iso(400), iso(3)))
+c.execute("INSERT INTO plugins VALUES ('C',' ',' ','None')")
+# a fix: first seen Jan 1, last seen Jan 5, fixed Feb 20 → 50 d by fixed date, 4 d by last seen
+c.execute("INSERT INTO fixed VALUES ('a1','D','critical','fixed','2026-01-01','2026-01-05','2026-02-20','50','Fail')")
+c.commit(); c.close()
+
+
+def clock_run(clock, fix="fixed"):
+    os.environ[slaclock.ENV_CLOCK], os.environ[slaclock.ENV_FIX] = clock, fix
+    try:
+        return sla.dashboard(PC, now_jd=NOW)
+    finally:
+        os.environ.pop(slaclock.ENV_CLOCK, None); os.environ.pop(slaclock.ENV_FIX, None)
+
+
+def over(d):
+    return d["metrics"]["totals"]["breached"]
+
+
+d = clock_run("first_seen")
+check(over(d) == 2 and d["clock"]["basis"] == "first_seen", "clock first seen: A (30 d) and C (20 d) are overdue")
+d = clock_run("seen_and_patch")
+check(over(d) == 1, "clock later-of: A starts at its patch (5 d) → in SLA; B's old patch reverts to first seen (5 d); only C overdue")
+check(d["clock"]["moved_later"] == 1 and d["clock"]["fallback"] == 2 and d["clock"]["moved_earlier"] == 0,
+      "…one finding moved later, two (C and the dateless fix) fell back to first seen, none moved earlier")
+d = clock_run("patch_published")
+check(over(d) == 2 and d["clock"]["moved_earlier"] == 1, "clock patch published: B (patch 400 d ago) and C are overdue")
+d = clock_run("vuln_published")
+check(over(d) == 2 and d["clock"]["available"], "clock vuln published: A (100 d) and C overdue, B (3 d) in SLA")
+check(clock_run("first_seen")["metrics"]["totals"]["fixed_in_sla"] == 0, "fix date = fixed: the Jan fix took 50 d → late")
+d = clock_run("first_seen", "last_seen")
+check(d["metrics"]["totals"]["fixed_in_sla"] == 1 and d["clock"]["fix_date_used"] == "last_seen",
+      "fix date = last seen: the same fix took 4 d → in SLA")
+check(slaclock.valid_clock("bogus")[0] is False and slaclock.valid_fix("last_seen")[0], "settings validation of the clock values")
+c = sqlite3.connect(PC); c.execute("ALTER TABLE plugins RENAME COLUMN vuln_publication_date TO x"); c.commit(); c.close()
+d = clock_run("vuln_published")
+check(not d["clock"]["available"] and over(d) == 2 and "navi 8.8.4" in d["clock"]["note"],
+      "an older navi.db without vuln_publication_date falls back to first seen and says why")
+
+
 def test_sla_regressions():
     assert not fails, "\n".join(fails)
 

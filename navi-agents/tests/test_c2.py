@@ -429,6 +429,8 @@ _tfh = page[page.index("function tabFromHash("):page.index("function showTab(")]
 check(page.count("location.hash") == _tfh.count("location.hash") == 1 and "TABS.includes(h)?h:''" in _tfh
       and "const TABS=['ov','ins','rem','cmd','act'];" in page, "the URL fragment is read only as a whitelisted tab name")
 ho = page[page.index("function takeHandoff("):page.index("mountAgentHeader(")]
+check("return c2Link('remediate', payload, c2label)" in open(os.path.join(ROOT, "web", "assets", "console.js"), encoding="utf-8").read(),
+      "findingActions() renders the C2 remediate hand-off")
 check("sessionStorage.getItem('c2_handoff')" in ho and "sessionStorage.removeItem('c2_handoff')" in ho, "the C2 page reads + clears the hand-off")
 check(not re.search(r"API\.post\('(run_checks|cred_test|path_check|deploy|rollback|command|campaign|push_file|plan_ai)'", ho)
       and "click()" not in ho, "the hand-off only pre-fills — it never runs anything")
@@ -437,7 +439,10 @@ for rel, intent in (("agents/ex_paths/page.html", "validate_path"), ("agents/arg
                     ("agents/ex_vulns/page.html", "remediate"), ("agents/ex_plugins/page.html", "remediate"),
                     ("agents/cisakev/page.html", "remediate"), ("agents/sla/page.html", "remediate"), ("web/vuln.html", "remediate")):
     s = open(os.path.join(ROOT, rel), encoding="utf-8").read()
-    check(f"c2Link('{intent}'" in s, f"{rel} offers a {intent} hand-off link")
+    # build 534: the per-finding remediate hand-off goes through findingActions() (console.js),
+    # which renders c2Link('remediate', …) next to the ⚖ Recast / Accept link
+    check(f"c2Link('{intent}'" in s or (intent == "remediate" and "findingActions(" in s),
+          f"{rel} offers a {intent} hand-off link")
 
 # ---- 9: AI plan validator ------------------------------------------------------------------------
 src = c2_remediate.sources("99001", ["10.9.0.1"])

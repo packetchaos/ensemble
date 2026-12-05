@@ -69,6 +69,13 @@
   section.card[data-g]:not(.gshow){display:none}
   .moretoggle{margin-top:10px}
   .crownrow{display:flex;align-items:flex-end;gap:12px;flex-wrap:wrap;margin-top:12px}
+  .clk{display:grid;gap:8px;margin-top:8px}
+  .clk label.opt{display:flex;gap:10px;align-items:flex-start;border:1px solid var(--line);border-radius:10px;padding:9px 12px;cursor:pointer;background:var(--panel)}
+  .clk label.opt.on{border-color:var(--accent);box-shadow:0 0 0 1px var(--accent) inset}
+  .clk label.opt input{margin-top:3px}
+  .clk .t{font-weight:700;font-size:13px}.clk .h{font-size:12px;color:var(--ink-2);margin-top:2px}
+  .clk .rec{font-size:10.5px;font-weight:700;color:var(--ok);border:1px solid var(--ok);border-radius:999px;padding:0 7px;margin-left:6px;white-space:nowrap}
+  .clkwhy{border-left:3px solid var(--accent);background:var(--panel-2);border-radius:8px;padding:10px 12px;font-size:12.5px;color:var(--ink-2);margin-top:10px}
   .crownrow .fld{width:110px;font-size:20px;font-weight:700;text-align:center}
   .trgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(300px,100%),1fr));gap:14px;margin-top:12px}
   #trEx{word-break:break-word}
@@ -238,6 +245,19 @@
       <button class="btn ghost sm" id="slaCalc" data-kind="sla_calc" title="navi config sla calculate">🧮 Recalculate SLA</button>
       <span id="slaFlash" class="sub" style="margin-left:auto"></span>
     </div>
+    <div style="border-top:1px solid var(--line);margin-top:14px;padding-top:12px">
+      <h3 style="margin:0;font-size:15px">⏲ When does the SLA clock start? <span id="clkSrc"></span></h3>
+      <p class="sub" style="margin:2px 0 0">The day SLA Tracker starts counting a finding's SLA window. navi's own Pass/Fail verdict (<span class="mono">navi config sla calculate</span>) keeps navi's rule; everything SLA Tracker computes itself — open aging, overdue, due soon, fixed in SLA, MTTR, the trend — follows this.</p>
+      <div class="clk" id="clkOpts"></div>
+      <div class="clkwhy" id="clkWhy" style="display:none"></div>
+      <div class="crownrow envf" style="margin-top:10px">
+        <div><label class="lbl" for="clkFix">Fix date for closed findings</label>
+          <select class="fld" id="clkFix" style="width:auto;font-size:13px;font-weight:600;text-align:left"></select></div>
+        <button class="btn run" id="clkSave">💾 Save clock</button>
+        <span class="sub" id="clkNote">Changing either rebuilds SLA Tracker's cached results — ▶ Run it to see the new numbers.</span>
+      </div>
+      <div id="clkFlash" class="flash" style="margin-top:10px"></div>
+    </div>
   </section>
 
   <!-- LIVE CLI -->
@@ -314,7 +334,7 @@ function renderStat(){
     + ((s.other_users||[]).length && !s.token_required ? '<span class="chip" title="Other accounts logged in to this machine can reach a loopback console. Set HOUNDS_REQUIRE_TOKEN=1 and restart to require the access token here too." style="border-color:var(--cx-e7c66b);color:var(--cx-e7c66b)">⚠ Shared machine: '+esc(s.other_users.slice(0,3).join(', '))+(s.other_users.length>3?' +'+(s.other_users.length-3):'')+' logged in — no token required</span>' : '')
     + chip('navi CLI', s.navi_available, s.navi_available?(s.navi_path||'found'):'not found')
     + (s.navi_available?'':' <span class="chip" style="border-color:var(--cx-e7c66b);color:var(--cx-e7c66b)">'+esc(s.write_gate_reason||'')+'</span>');
-  renderCrown(); renderIntentStatus();
+  renderCrown(); renderSlaClock(); renderIntentStatus();
 }
 function renderEnv(){
   // build 527: fields go to their card — group "ai" → AI model, "data" → Which navi.db, the rest → Safety
@@ -459,6 +479,38 @@ async function saveGrid(gridId, fl){
 document.getElementById('saveEnv').onclick=()=>saveGrid('envGrid','gateFlash');
 document.getElementById('saveAi').onclick=()=>saveGrid('envGridAi','aiFlash');
 document.getElementById('saveData').onclick=()=>saveGrid('envGridData','dataFlash');
+
+// ---- SLA clock (core/slaclock.py: NAVI_SLA_CLOCK / NAVI_SLA_FIX_DATE) ----
+let CLK_PICK=null;
+function renderSlaClock(){
+  const c=(STAT&&STAT.sla_clock)||null; if(!c) return;
+  const f=((STAT&&STAT.env)||[]).find(x=>x.key==='NAVI_SLA_CLOCK')||{};
+  const cur=CLK_PICK||c.clock;
+  document.getElementById('clkSrc').innerHTML=srcBadge(f.source);
+  document.getElementById('clkOpts').innerHTML=(c.clocks||[]).map(o=>`<label class="opt${o.key===cur?' on':''}"><input type="radio" name="clk" value="${esc(o.key)}"${o.key===cur?' checked':''}>
+    <div><div class="t">${esc(o.label)}${o.key===c.default_clock?' <span class="sub" style="font-weight:400">(default)</span>':''}${o.recommended?'<span class="rec">recommended</span>':''}</div><div class="h">${esc(o.help||'')}</div></div></label>`).join('');
+  const pick=(c.clocks||[]).find(o=>o.key===cur)||{};
+  const why=document.getElementById('clkWhy');
+  const rec=(c.clocks||[]).find(o=>o.recommended)||{};
+  why.style.display=rec.why?'block':'none';
+  why.innerHTML=rec.why?'<b>Why '+esc(rec.label.split(' — ')[0].toLowerCase())+'?</b> '+esc(rec.why):'';
+  const fx=document.getElementById('clkFix'), fcur=fx.dataset.dirty?fx.value:c.fix_date;
+  fx.innerHTML=(c.fix_dates||[]).map(o=>`<option value="${esc(o.key)}"${o.key===fcur?' selected':''} title="${esc(o.help||'')}">${esc(o.label)}</option>`).join('');
+  document.querySelectorAll('#clkOpts input[name=clk]').forEach(r=>r.onchange=()=>{ CLK_PICK=r.value; renderSlaClock(); });
+  fx.onchange=()=>{ fx.dataset.dirty='1'; };
+}
+document.getElementById('clkSave').onclick=async()=>{
+  const r=document.querySelector('#clkOpts input[name=clk]:checked'); if(!r) return;
+  flash('clkFlash','<span class="spin"></span> applying…','run');
+  const o=await postEnv({NAVI_SLA_CLOCK:r.value, NAVI_SLA_FIX_DATE:document.getElementById('clkFix').value});
+  if(!o||!o.ok){ flash('clkFlash','✗ '+esc((o&&o.error)||'failed'),'crit'); return; }
+  const bad=o.invalid&&(o.invalid.NAVI_SLA_CLOCK||o.invalid.NAVI_SLA_FIX_DATE);
+  STAT=o; CLK_PICK=null; delete document.getElementById('clkFix').dataset.dirty; renderStat(); renderEnv(); renderStore(); renderDl(); renderTr();
+  if(bad){ flash('clkFlash','✗ '+esc(bad),'crit'); return; }
+  const c=o.sla_clock||{};
+  if(!(o.applied||[]).length){ flash('clkFlash','Nothing changed — the SLA clock starts at <b>'+esc(c.short||'')+'</b>, fix date '+esc((c.fix_label||'').toLowerCase())+'.','run'); return; }
+  flash('clkFlash','✓ The SLA clock now starts at <b>'+esc(c.short||'')+'</b> · fix date: '+esc(c.fix_label||'')+(o.persisted?' (saved)':o.store_error?' — <b>'+esc(o.store_error)+'</b>':' (ephemeral: gone on restart)')+'. <a href="/agents/sla/page.html">▶ Run SLA Tracker</a> to see the new numbers.', o.store_error?'crit':'ok');
+};
 
 // ---- crown jewels (core/crown.py: NAVI_CROWN_ACR, default 8) ----
 function renderCrown(){

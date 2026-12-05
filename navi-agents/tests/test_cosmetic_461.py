@@ -96,7 +96,7 @@ check('r.get("requests_fn")' in rel and "importlib.import_module(mod)" in rel, "
 
 # ── Attack Paths: Fix first → C2 ──────────────────────────────────────────────────────────────
 ap = page("agents/attackpath/page.html")
-check("function patchLink(x)" in ap and "c2Link('remediate',{plugin_id:pid,targets,source:'Attack Paths'}" in ap
+check("function patchLink(x)" in ap and "findingActions({plugin_id:pid,targets,source:'Attack Paths'}" in ap
       and ap.count("${typeCell(x)}") == 2, "Attack Paths: a Patch fix (bundle + choke points) hands plugin + hosts to C2")
 
 # ── AI: ATLAS under At a glance ───────────────────────────────────────────────────────────────
