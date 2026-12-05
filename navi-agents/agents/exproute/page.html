@@ -135,7 +135,8 @@
 <script src="/static/console.js"></script>
 <script>
 const API=agentApi('exproute'); let DATA=null, MAP=[], COV=null;
-let WRITES=false; jget('/api/health').then(h=>{WRITES=!!h.writes_enabled;}).catch(()=>{});
+let WRITES=false, RCW=false, RCWHY=''; jget('/api/health').then(h=>{WRITES=!!h.writes_enabled; RCW=!!h.recast_enabled; RCWHY=h.recast_gate_reason||'';}).catch(()=>{});
+const RC_GATE_NOTE=()=>RCW?'':'\n\nRecast / Accept is gated on this server'+(RCWHY?' ('+RCWHY+')':'')+' — nothing will be sent (the attempt is still recorded in the Recast log).';
 const GATE_NOTE=()=>WRITES?'':'\n\nWrites are gated (NAVI_ALLOW_WRITES not set) — the job queues but is blocked.';
 /* build 489 tag filter: every write from a tag view touches only the tag's assets (re-read on the server) */
 const SCOPE_NOTE=()=>tagScope()?'\n\nTag filter'+tagScopeNote()+': only the assets carrying that tag are tagged — nothing outside it.':'';
@@ -527,7 +528,7 @@ document.getElementById('rcPreview').onclick=async()=>{ if(!RC) return; flash('r
   flash('rcFlash',(im.ok?'Covers <b>'+N0(im.findings)+'</b> open findings on <b>'+N0(im.assets)+'</b> assets in navi.db.':esc(im.reason||''))+' Review, then ⚖ Create rule.','ok'); rcCreate.disabled=false; };
 document.getElementById('rcCreate').onclick=async()=>{ if(!RC||!RC.preview) return; const s=RC.preview.spec||{}, im=RC.preview.impact||{};
   if(!confirm('Create this '+(s.action==='RECAST'?'Recast → '+s.severity:'Accept')+' rule in Tenable VM?\n\n'+s.rule_name+'\nExpires: '+(s.expires_at||'never')+(s.comment?'\nJustification: '+s.comment:'')
-    +(im.ok?'\n\nCovers '+im.findings+' open findings on '+im.assets+' assets in navi.db.':'')+SCOPE_NOTE()+GATE_NOTE())) return;
+    +(im.ok?'\n\nCovers '+im.findings+' open findings on '+im.assets+' assets in navi.db.':'')+SCOPE_NOTE()+RC_GATE_NOTE())) return;
   rcCreate.disabled=true; flash('rcFlash','<span class="spin"></span> sending to navi…','run');
   let o; try{ o=await API.post('apply_rule',{...rcBody(),confirm:true}); }catch(e){ o={ok:false,error:e.message}; }
   if(o&&o.ok){ MAP.forEach(m=>{ if(m.rule&&m.match===RC.name) m._st='applied'; }); try{ renderMap(); }catch(e){}

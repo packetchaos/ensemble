@@ -330,6 +330,7 @@ function renderStat(){
     + chip('Email', em, em?'enabled':'gated')
     + chip('Remote exec', s.rce_enabled, s.rce_enabled?'enabled':'gated')
     + chip('Scan launch', s.scan_launch_enabled, s.scan_launch_enabled?'enabled':'gated')
+    + chip('Recast / Accept', s.recast_enabled, s.recast_enabled?'enabled':'gated')
     + '<span class="chip" title="'+esc(ssh.message||'')+'" style="border-color:'+(sshGood===true?'var(--ok)':sshGood===false?'var(--crit)':'var(--cx-e7c66b)')+';color:'+(sshGood===true?'var(--ok)':sshGood===false?'var(--crit)':'var(--cx-e7c66b)')+'">SSH creds: '+esc(sshTxt)+'</span>'
     + ((s.other_users||[]).length && !s.token_required ? '<span class="chip" title="Other accounts logged in to this machine can reach a loopback console. Set HOUNDS_REQUIRE_TOKEN=1 and restart to require the access token here too." style="border-color:var(--cx-e7c66b);color:var(--cx-e7c66b)">⚠ Shared machine: '+esc(s.other_users.slice(0,3).join(', '))+(s.other_users.length>3?' +'+(s.other_users.length-3):'')+' logged in — no token required</span>' : '')
     + chip('navi CLI', s.navi_available, s.navi_available?(s.navi_path||'found'):'not found')
@@ -548,7 +549,7 @@ function renderIntentStatus(){
   const s=STAT; if(!s) return; const set=(id,t)=>{ const e=document.getElementById(id); if(e) e.textContent=t; };
   const ai=s.llm&&s.llm.available;
   set('stAi', ai?('✓ '+(s.llm.provider||'')+' · '+(s.llm.model||'')):'⚠ no model — the rule-based fallback is used');
-  const on=[s.writes_enabled&&'writes', s.email_enabled&&'email', s.rce_enabled&&'remote fixes', s.scan_launch_enabled&&'scans'].filter(Boolean);
+  const on=[s.writes_enabled&&'writes', s.email_enabled&&'email', s.rce_enabled&&'remote fixes', s.scan_launch_enabled&&'scans', s.recast_enabled&&'recast / accept'].filter(Boolean);
   set('stSafety', (on.length?'● on: '+on.join(', '):'○ every write gated')+((s.tag_prefix||{}).enabled?' · test run ON':''));
   set('stPolicy', '👑 crown jewel = ACR ≥ '+((s.crown||{}).acr_min||8));
   set('stData', '🗄 '+String(s.db_path||'—').split(/[\\/]/).pop()+(s.navi_available?'':' · navi CLI not found'));

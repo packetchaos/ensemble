@@ -92,7 +92,7 @@
 <script>
 const API=agentApi('recast'); let D=null, IMP={}, SEG='active', DRAFTS=[], BUILT=null, WRITES=false, GATE='';
 const N=v=>(v==null?0:v).toLocaleString();
-const GATE_NOTE=()=>WRITES?'':'\n\nWrites are gated on this server ('+GATE+') — nothing will be sent.';
+const GATE_NOTE=()=>WRITES?'':'\n\nRecast / Accept is gated on this server ('+GATE+') — nothing will be sent (the attempt is still recorded in the Recast log).';
 const ACTL={ACCEPT:'Accept',RECAST:'Recast',ACCEPT_RESULT:'Accept result',CHANGE_RESULT:'Change result'};
 function newVal(r){ return r.action==='RECAST'?'→ '+(r.severity||'?'):r.action==='CHANGE_RESULT'?'→ '+(r.compliance_result||'?'):''; }
 function expTxt(r){ if(!r.expires_at) return '<span class="sub">never</span>'; const d=String(r.expires_at).slice(0,10);
@@ -104,7 +104,7 @@ async function load(){
   let o; try{ o=await API.post('run',{_nocache:true}); }catch(e){ o={ok:false,error:e.message}; }
   if(!o||!o.ok){ flash('flash','✗ '+esc((o&&(o.error||o.message))||'failed'),'crit'); return; }
   D=o.result||{}; WRITES=!!o.writes_enabled; GATE=o.write_gate||'';
-  const g=document.getElementById('gate'); g.style.display=GATE?'block':'none'; g.textContent=GATE?'Writes are off: '+GATE:'';
+  const g=document.getElementById('gate'); g.style.display=GATE?'block':'none'; g.innerHTML=GATE?'🔒 Creating, changing and deleting rules is off — turn on <b>Allow Recast / Accept rules</b> in <a href="/web/settings.html">Settings</a>. Reading rules and previewing drafts still work. <span class="sub">'+esc(GATE)+'</span>':'';
   if(!D.synced) flash('flash','navi.db has no Recast rules yet — press <b>↻ Sync rules</b> (runs <span class="mono">navi config update recast</span>), then ↻ Reload.','idle');
   else flashClear('flash');
   renderGlanceAll(); renderRules(); renderUneval(); mountSectionNav();

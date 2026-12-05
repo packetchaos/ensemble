@@ -15,7 +15,7 @@ AGENT = RecastAgent()
 
 def run(p):
     return {"ok": True, "agent": AGENT.meta(), "result": as_json(load()),
-            "writes_enabled": navi_cli.writes_enabled(), "write_gate": navi_cli.write_gate_reason()}, 200
+            "writes_enabled": navi_cli.recast_enabled(), "write_gate": navi_cli.recast_gate_reason()}, 200
 
 
 def refresh(p):

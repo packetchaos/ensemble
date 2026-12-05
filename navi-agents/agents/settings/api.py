@@ -60,6 +60,12 @@ _ENV_FIELDS = [
      "help": "1 = Scan Confirmation can launch Tenable scans (`navi scan create`) to prove fixes — a SEPARATE "
              "opt-in stacked ON TOP of writes. Scans spend scanner capacity on real networks; each launch is "
              "still confirmed in the page."},
+    {"key": "NAVI_RECAST", "label": "Allow Recast / Accept rules", "bool": True, "guarded": True,
+     "help": "1 = the console can create, change and delete Recast and Accept rules in Tenable VM "
+             "(`navi action recast`, `navi action delete recast`) — from Recast & Accept, the ⚖ button on any "
+             "finding, Exposure Routes and the AI drafts. A SEPARATE opt-in stacked ON TOP of writes: a rule lowers "
+             "or hides findings container-wide for every user. Each rule is still confirmed in the page and "
+             "recorded in the Recast log. Reading rules and previewing drafts never need it."},
     {"key": "NAVI_ALERT_EMAIL", "label": "Default alert email",
      "help": "Where Alerts sends alert digests when something fires. Per-alert overrides win over this default."},
     {"key": "NAVI_BIN", "label": "navi binary path", "env_only": True,
@@ -184,6 +190,8 @@ def status(p):
             "rce_gate_reason": navi_cli.rce_gate_reason(),
             "scan_launch_enabled": navi_cli.scan_launch_enabled(),
             "scan_launch_gate_reason": navi_cli.scan_launch_gate_reason(),
+            "recast_enabled": navi_cli.recast_enabled(),
+            "recast_gate_reason": navi_cli.recast_gate_reason(),
             "other_users": _other_users(), "token_required": security.token_required(),
             "ssh": db.ssh_status(),
             "navi_available": navi_cli.navi_available(),

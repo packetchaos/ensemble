@@ -62,6 +62,10 @@ navi_cli._drop_recast_cache = lambda: None
 def gates(on):
     navi_cli.allow_writes = lambda: on
     navi_cli.navi_available = lambda: on
+    if on:                                   # build 537: Recast / Accept is its own opt-in on top of writes
+        os.environ["NAVI_RECAST"] = "1"
+    else:
+        os.environ.pop("NAVI_RECAST", None)
 
 
 def fake_run(cmd, timeout=None):

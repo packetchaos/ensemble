@@ -2837,11 +2837,11 @@ function recastDialog(p){
     flash($('rcMsg'),(im.ok?'Covers <b>'+Number(im.findings||0).toLocaleString()+'</b> open finding(s) on <b>'+Number(im.assets||0).toLocaleString()+'</b> asset(s) in navi.db.':esc(im.reason||''))+' Review, then ⚖ Create rule.','ok');
     $('rcGo').disabled=false; };
   $('rcGo').onclick=async()=>{ if(!PV) return; const s=PV.spec||{}, im=PV.impact||{}, d=draft();
-    let writes=true; try{ const h=await jget('/api/health'); writes=!!h.writes_enabled; }catch(_){}
+    let writes=true, why=''; try{ const h=await jget('/api/health'); writes=h.recast_enabled!=null?!!h.recast_enabled:!!h.writes_enabled; why=h.recast_gate_reason||h.write_gate_reason||''; }catch(_){}
     if(!confirm('Create this '+(s.action==='RECAST'?'Recast → '+s.severity:'Accept')+' rule in Tenable VM?\n\n'+s.rule_name
       +'\nExpires: '+(s.expires_at||'never')+(s.comment?'\nJustification: '+s.comment:'')
       +(im.ok?'\n\nCovers '+im.findings+' open finding(s) on '+im.assets+' asset(s) in navi.db.':'')+'\n\n'+(PV.conditions||[]).join('\n')
-      +(writes?'':'\n\nWrites are gated on this server — nothing will be sent (the attempt is still recorded in the Recast log).'))) return;
+      +(writes?'':'\n\nRecast / Accept is gated on this server'+(why?' ('+why+')':'')+' — nothing will be sent (the attempt is still recorded in the Recast log).'))) return;
     $('rcGo').disabled=true; flash($('rcMsg'),'<span class="spin"></span> sending to navi…','run');
     let o; try{ o=await jpost('/api/recast/apply',{draft:d,confirm:true}); }catch(e){ o={ok:false,error:e.message}; }
     if(o&&o.ok){ flash($('rcMsg'),'✓ Rule created'+(o.rule_id?' (<span class="mono">'+esc(o.rule_id)+'</span>)':'')+' — in the <a href="/web/recast-log.html">Recast log</a> and <a href="/agents/recast/page.html">Recast &amp; Accept</a>. Findings show it after the next vulns sync.','ok'); }

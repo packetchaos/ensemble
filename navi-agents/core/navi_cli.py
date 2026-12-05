@@ -1599,11 +1599,45 @@ def scan_launch_gate_reason() -> str:
     return ""
 
 
+# ── Recast & Accept gate ────────────────────────────────────────────────────────
+# A Recast / Accept rule changes what Tenable reports — it can lower a finding's severity or
+# hide it as accepted risk across the whole container, for every user. So it is its own opt-in
+# on top of writes (like email, remote execution and scan launch): NAVI_RECAST=1 or an
+# ALLOW_RECAST file in the repo root. Writes alone do NOT let the console create, change or
+# delete rules. Reading rules (navi.db) and planning / previewing them stay open.
+_RECAST_ENABLE_FILES = ("ALLOW_RECAST", ".allow_recast", "allow_recast")
+
+
+def _recast_enable_file() -> str:
+    return _gate_file(_RECAST_ENABLE_FILES)
+
+
+def _recast_opted_in() -> bool:
+    return _truthy(os.environ.get("NAVI_RECAST")) or bool(_recast_enable_file())
+
+
+def recast_enabled() -> bool:
+    return allow_writes() and _recast_opted_in() and navi_available()
+
+
+def recast_gate_reason() -> str:
+    """Precise reason a Recast / Accept rule can't be written — '' means it can."""
+    if not allow_writes():
+        return ("writes disabled on server — Recast / Accept rules need writes first: set NAVI_ALLOW_WRITES=1 "
+                "(or `touch ALLOW_WRITES`) and restart")
+    if not _recast_opted_in():
+        return ("Recast / Accept rules are a separate opt-in on top of writes — turn on NAVI_RECAST in "
+                "Settings ▸ Environment (or create an empty file named ALLOW_RECAST in the repo root)")
+    if not navi_available():
+        return "Recast / Accept is enabled, but the navi CLI was not found — set NAVI_BIN to its full path"
+    return ""
+
+
 # =========================================================================== #
 #  Recast & Accept rules — `navi action recast create|update`, `navi action delete
 #  recast`. ONE choke point (like acr / push): every rule write from any agent comes
 #  through recast_create / recast_update / recast_delete, so each is gated by
-#  allow_writes() (the caller also checks confirmed(p)), validated by core.recast
+#  recast_enabled() — writes AND NAVI_RECAST (the caller also checks confirmed(p)), validated by core.recast
 #  before navi sees it, and written to the Tagging log (op "recast") with its
 #  justification as the business case. navi saves the new/changed rule into the
 #  navi.db it runs beside (_navi_cwd), so the pages see it without a re-sync.
@@ -1725,8 +1759,8 @@ def _recast_create(spec, agent, problems=None) -> dict:
     problems = list(problems or []) or rc.validate(spec)
     if problems:
         return {"ok": False, "refused": True, "message": "not sent — " + "; ".join(problems), "problems": problems}
-    if not allow_writes() or not navi_available():
-        return {"ok": False, "blocked": True, "message": write_gate_reason() or "writes disabled"}
+    if not recast_enabled():
+        return {"ok": False, "blocked": True, "message": recast_gate_reason() or "Recast / Accept disabled"}
     exp, _ = rc.norm_expires(spec.get("expires_at"))
     act = spec["action"].upper()
 
@@ -1797,8 +1831,8 @@ def _recast_update(rule_id, ch) -> dict:
             return {"ok": False, "refused": True, "message": "not sent — " + err}
     if ch.get("severity") and ch["severity"].upper() not in rc.SEVERITIES:
         return {"ok": False, "refused": True, "message": "severity must be NONE, LOW, MEDIUM, HIGH or CRITICAL"}
-    if not allow_writes() or not navi_available():
-        return {"ok": False, "blocked": True, "message": write_gate_reason() or "writes disabled"}
+    if not recast_enabled():
+        return {"ok": False, "blocked": True, "message": recast_gate_reason() or "Recast / Accept disabled"}
 
     def go(fp):
         cmd = [(_resolve_navi() or NAVI_BIN), "action", "recast", "update", str(rule_id)]
@@ -1837,8 +1871,8 @@ def recast_delete(rule_id: str, agent: str = "recast", rule_name: str = "", cont
             "comment": (before or {}).get("comment"), "filter": (before or {}).get("filter")}
     if not rc.valid_rule_id(rule_id):
         res = {"ok": False, "refused": True, "message": "not a valid rule id"}
-    elif not allow_writes() or not navi_available():
-        res = {"ok": False, "blocked": True, "message": write_gate_reason() or "writes disabled"}
+    elif not recast_enabled():
+        res = {"ok": False, "blocked": True, "message": recast_gate_reason() or "Recast / Accept disabled"}
     else:
         res = _recast_run([(_resolve_navi() or NAVI_BIN), "action", "delete", "recast", str(rule_id), "--yes"])
         if res.get("ok") and "was deleted" not in (res.get("stdout") or ""):

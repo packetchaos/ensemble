@@ -35,7 +35,7 @@
    "enable, disable with a reason, change the expiry or delete — each one confirmed and in the Tagging log."
   ]
  ],
- "how": "Reads navi.db's `recast` table (synced with `navi config update recast`). Rules are created and changed with `navi action recast create | update` and removed with `navi action delete recast`, behind the write gate and an explicit confirm; navi writes each change back into navi.db.",
+ "how": "Reads navi.db's `recast` table (synced with `navi config update recast`). Rules are created and changed with `navi action recast create | update` and removed with `navi action delete recast`, behind the write gate, a separate Recast / Accept opt-in (Settings ▸ Allow Recast / Accept rules, NAVI_RECAST) and an explicit confirm; navi writes each change back into navi.db.",
  "who": "Vulnerability management leads who own the exception process, and auditors who need every accepted risk to have a reason and an end date.",
  "better": "Exposure Routes counts a finding an active Accept rule covers as decided, so ownership coverage reflects decisions made in Tenable. SLA Tracker and Exposure Score show what is left once accepted risk is set aside.",
  "different": [

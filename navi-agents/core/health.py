@@ -94,6 +94,8 @@ def health() -> dict:
             "navi_available": navi_cli.navi_available(),
             "allow_writes_flag": navi_cli.allow_writes(),
             "write_gate_reason": navi_cli.write_gate_reason(),
+            "recast_enabled": navi_cli.recast_enabled(),
+            "recast_gate_reason": navi_cli.recast_gate_reason(),
             "navi_resolved": navi_cli._resolve_navi(),
             "navi_cli_cwd": navi_cli._navi_cwd(),
             "enable_file": navi_cli._enable_file() or None, "llm": llm_ok,
