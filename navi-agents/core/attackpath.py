@@ -71,7 +71,8 @@ BUILTIN = {"root", "administrator", "guest", "krbtgt", "defaultaccount", "wdagut
            "ec2-user", "ubuntu", "centos", "debian", "fedora", "vagrant", "pi", "opc", "azureuser",
            "git", "www-data", "apache", "nginx", "tomcat", "redis", "mongodb", "elasticsearch",
            "jenkins", "nagios", "zabbix", "splunk", "ftp", "operator", "games", "lp", "mail", "news",
-           "sshd", "systemd-network", "systemd-resolve", "messagebus", "syslog", "polkitd", "chrony"}
+           "sshd", "systemd-network", "systemd-resolve", "messagebus", "syslog", "polkitd", "chrony",
+           "halt", "shutdown", "sync"}
 
 # ---- finding classification ----
 _RCE = re.compile(r"remote code execution|execute arbitrary (code|commands|groovy|os commands|shell)|arbitrary code "
@@ -365,8 +366,7 @@ def _accounts(assets, path=None):
         name = (x.get("user") or "").strip()
         ln = name.lower().split("\\")[-1]
         uu = [u for u in (x.get("asset_uuids") or []) if u in assets]
-        shell = (x.get("shell") or "").lower()
-        if "nologin" in shell or shell.endswith("false"):
+        if identity.cannot_login(x.get("shell"), name):   # nologin, false, /sbin/halt, /sbin/shutdown, /bin/sync
             continue
         for u in uu:
             assets[u]["accounts"].add(name)

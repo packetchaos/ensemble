@@ -78,7 +78,7 @@ STATUS_PLUGINS = {
     "10914": "never changed pw", "10898": "never changed pw",
     "10915": "never logged in", "10899": "never logged in",
 }
-INFO_FLAGS = {"scan credential", "disabled"}      # flags that are context, not risk
+INFO_FLAGS = {"scan credential", "disabled", "no login"}      # flags that are context, not risk
 
 NHI = {"jenkins", "dockerroot", "pihole", "lighttpd", "www-data", "lxd",
        "cockpit-ws", "gitlab-runner", "prometheus", "grafana", "nginx", "apache"}
@@ -179,6 +179,24 @@ SYS = {"daemon", "bin", "sys", "sync", "games", "man", "lp", "mail", "news", "uu
 # Shell / start-script signals — the strongest human-vs-service tell on Linux.
 _NOLOGIN = ("nologin", "/bin/false", "/usr/bin/false", "/bin/true", "/bin/sync",
             "/sbin/shutdown", "/sbin/halt", "/dev/null")
+# Built-in accounts whose start script DOES something instead of giving a shell (halt powers the
+# box off, shutdown shuts it down, sync flushes disks) — on RHEL / CentOS they come with no
+# password. Used when the shell isn't in the evidence.
+NO_SHELL_BUILTINS = {"halt", "shutdown", "sync"}
+
+
+def cannot_login(shell: str = "", user: str = "") -> bool:
+    """True when the account can't give anyone an interactive session, so it can't be used to log
+    in and pivot: a nologin / false / true / /dev/null shell, or a start script that runs one
+    command and exits (/sbin/halt, /sbin/shutdown, /bin/sync). With no shell in the evidence, the
+    built-ins in NO_SHELL_BUILTINS still count. The ONE check for Identity's account reuse and
+    Attack Paths' shared credentials."""
+    sh = (shell or "").strip().lower()
+    if sh:
+        return any(s in sh for s in _NOLOGIN) or sh.endswith("/false")
+    return (user or "").strip().lower().split("\\")[-1] in NO_SHELL_BUILTINS
+
+
 _INTERACTIVE = ("/bin/bash", "/bin/sh", "/bin/zsh", "/bin/ksh", "/bin/fish",
                 "/bin/dash", "/bin/tcsh", "/bin/csh", "/usr/bin/bash", "/usr/bin/zsh")
 
@@ -688,6 +706,14 @@ def scan(db_path=None, keep=False):
         if fl not in a["flags"]:
             a["flags"].append(fl)
 
+    # An account with no interactive shell (nologin, false, /sbin/halt, /sbin/shutdown, /bin/sync)
+    # can't be logged in to, so being on a KEV / critical / weak-auth host is not an identity
+    # exposure for it — and it is never a lateral-movement path (see cannot_login).
+    for a in acct.values():
+        if a.get("klass") != "machine" and cannot_login(a.get("shell"), a.get("user")):
+            a["no_login"] = True
+            _flag(a, "no login")
+
     # non-expiring passwords (83303)
     try:
         for i, r in enumerate(db.query("SELECT output FROM vulns WHERE plugin_id='83303' "
@@ -744,7 +770,7 @@ def scan(db_path=None, keep=False):
         host_sets[flag] = sorted(s)
         if s:
             for a in acct.values():
-                if a["klass"] in klasses and any(u in s for u in a["asset_uuids"]):
+                if a["klass"] in klasses and not a.get("no_login") and any(u in s for u in a["asset_uuids"]):
                     _flag(a, flag)
         return len(s)
 
@@ -792,9 +818,8 @@ def scan(db_path=None, keep=False):
     # account reuse across many hosts (lateral-movement risk), minus the scan-credential footprint.
     # The same account NAME on many hosts is all navi.db can show — it never says the password
     # is the same, so nothing here infers password reuse.
-    def _no_login(a):   # nologin / false shells can't be used to log in, so they are not a lateral path
-        sh = (a.get("shell") or "").strip().lower()
-        return bool(sh) and ("nologin" in sh or sh.endswith("/false"))
+    def _no_login(a):   # no interactive shell (nologin, false, /sbin/halt…) → can't log in, not a lateral path
+        return cannot_login(a.get("shell"), a.get("user"))
     for a in acct.values():
         if a["klass"] == "machine":
             continue
@@ -827,7 +852,7 @@ def scan(db_path=None, keep=False):
         host_sets[flag] = sorted(s)
         if s:
             for a in acct.values():
-                if a["klass"] != "machine" and any(u in s for u in a["asset_uuids"]):
+                if a["klass"] != "machine" and not a.get("no_login") and any(u in s for u in a["asset_uuids"]):
                     _flag(a, flag)
         return len(s)
 
