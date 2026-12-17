@@ -106,11 +106,11 @@ function render(){
   // fix leverage
   h+='<section class="card" id="secCtrl" data-nav="Fix leverage" data-nav-icon="🔧" style="margin-top:16px"><div class="toolbar"><div><h2 style="margin:0;font-size:17px">🔧 Fix leverage — controls to fix first'+esc(OFTAG())+'</h2>'
     +'<p class="seclbl" style="margin:4px 0 0">ranked by the sum of CPR over every asset the control fails · one fix each · '+(k.failing_controls>(D.controls||[]).length?'top '+N((D.controls||[]).length)+' of '+N(k.failing_controls):N(k.failing_controls)+' failing')+'</p></div></div>'
-    +'<div style="overflow-x:auto"><table id="tCtrl" class="nocsv"><thead><tr><th>Control</th><th title="The control\'s own rating, asset-independent: inherent + threat, scaled to 0–10">Rating</th><th>Why · ATT&amp;CK</th><th>Assets</th><th>Max</th><th>Mean</th><th title="Sum of CPR over the assets it fails">Leverage</th></tr></thead><tbody></tbody></table></div></section>';
+    +'<div style="overflow-x:auto"><table id="tCtrl" class="nocsv"><thead><tr><th>Control</th><th title="The control\'s own rating, asset-independent: inherent + threat, scaled to 0–10">Rating</th><th>Why · ATT&amp;CK</th><th>Assets</th><th>Max</th><th>Mean</th><th title="Sum of CPR over the assets it fails">Leverage</th><th title="Accept or change the result of this control with a Tenable rule">⚖</th></tr></thead><tbody></tbody></table></div></section>';
   // findings
   h+='<section class="card" id="secFind" data-nav="Top findings" data-nav-icon="🔥" style="margin-top:16px"><h2 style="margin:0;font-size:17px">🔥 Highest-rated findings'+esc(OFTAG())+'</h2>'
     +'<p class="seclbl" style="margin:4px 0 6px">worst '+N((D.findings||[]).length)+' of '+N(k.failed)+' failed check × asset results</p>'+LEGEND
-    +'<div style="overflow-x:auto"><table id="tFind" class="nocsv"><thead><tr><th>CPR</th><th>Parts</th><th>Asset</th><th>Control</th><th>Exposure</th><th>Business</th><th>Technique</th></tr></thead><tbody></tbody></table></div></section>';
+    +'<div style="overflow-x:auto"><table id="tFind" class="nocsv"><thead><tr><th>CPR</th><th>Parts</th><th>Asset</th><th>Control</th><th>Exposure</th><th>Business</th><th>Technique</th><th title="Accept or change this result with a Tenable rule">⚖</th></tr></thead><tbody></tbody></table></div></section>';
   // assets
   h+='<section class="card" id="secAssets" data-nav="Assets" data-nav-icon="🖥" style="margin-top:16px"><h2 style="margin:0;font-size:17px">🖥 Assets by worst rating'+esc(OFTAG())+'</h2>'
     +'<p class="seclbl" style="margin:4px 0 6px">worst '+N((D.assets||[]).length)+' of '+N(k.failing_assets)+' failing assets · an asset\'s worst CPR is what Exposure Score\'s compliance factor and the Config Priority tag use</p>'
@@ -137,7 +137,8 @@ function render(){
   const bandBar=o=>BANDS.map(b=>({label:b,value:o[b]||0,color:SEVC[b]}));
   renderGlance('glx',[
     {title:'Failed results', hero:Object.assign({v:N((fb.Critical||0)+(fb.High||0)),l:'Critical + High results',sev:(fb.Critical?'crit':fb.High?'high':'ok')},jump('secFind','highest-rated ↓')),
-     bar:bandBar(fb), chips:[{v:N(k.failed),l:'failed check × asset'},{v:k.mean_cpr==null?'—':k.mean_cpr,l:'mean CPR'},{v:N(k.warning),l:'warnings (not rated)',sev:'med'}]},
+     bar:bandBar(fb), chips:[{v:N(k.failed),l:'failed check × asset'},{v:k.mean_cpr==null?'—':k.mean_cpr,l:'mean CPR'},{v:N(k.warning),l:'warnings (not rated)',sev:'med'},
+       ...(k.accepted?[{v:N(k.accepted),l:'accepted by a rule (not rated)',sev:'info',t:'Failed or warning results an active Accept result rule covers (Recast & Accept)'}]:[])]},
     {title:'Assets', hero:Object.assign({v:N((ab.Critical||0)+(ab.High||0)),l:'assets with a Critical / High failure',sev:(ab.Critical?'crit':ab.High?'high':'ok')},jump('secAssets','worst first ↓')),
      bar:bandBar(ab), chips:[{v:N(k.failing_assets),l:'failing assets'},Object.assign({v:N(k.crown_critical),l:'crown jewels rated Critical',sev:k.crown_critical?'crit':'none',zero:!k.crown_critical},jump('secAssets'))]},
     {title:'Benchmarks', hero:Object.assign({v:k.weighted_pct==null?'—':k.weighted_pct+'%',l:'risk-weighted pass rate',sev:(k.weighted_pct!=null&&k.flat_pct!=null&&k.weighted_pct<k.flat_pct)?'high':'ok'},jump('secBench','flat vs weighted ↓')),
@@ -149,10 +150,12 @@ function render(){
   hPaginate('tCtrl',D.controls||[],c=>`<tr><td class="nm" title="${esc(c.check_name)} · ${esc(c.audit_file)}"><a class="applink" href="${esc(deepFor('check:'+c.check_id))}" title="The assets failing this control, in Compliance Drill-down">${esc(c.check_name)}</a><div class="sub" style="font-size:11px">${esc(c.audit_file)}${c.level?' · Level '+esc(c.level):''}</div></td>`
     +`<td>${cpr(c.rating,bandOf(c.rating))}</td><td style="max-width:260px"><div class="sub" style="font-size:12px">${esc(c.inherent_src)} · ${esc(c.mapping)}</div>`
     +`${(c.techniques||[]).slice(0,3).map(t=>`<span class="tech" title="${esc(t.name)}">${esc(t.id)}</span>`).join('')}</td>`
-    +`<td class="mono">${N(c.failed)}</td><td>${cpr(c.max,bandOf(c.max))}</td><td class="mono">${esc(c.mean)}</td><td class="mono" style="font-weight:700">${N(c.leverage)}</td></tr>`,{cols:7});
+    +`<td class="mono">${N(c.failed)}</td><td>${cpr(c.max,bandOf(c.max))}</td><td class="mono">${esc(c.mean)}</td><td class="mono" style="font-weight:700">${N(c.leverage)}</td>`
+    +`<td>${auditRuleLink({audit_file:c.audit_file,check_name:c.check_name,check_id:c.check_id,failed:c.failed,source:'Configuration Priority'},'⚖')}</td></tr>`,{cols:8});
   hPaginate('tFind',D.findings||[],f=>`<tr><td>${cpr(f.cpr,f.band)}</td><td>${parts(f.parts||{})}</td><td title="${esc(f.uuid)}"><a class="applink" href="${esc(deepFor('',f.uuid))}">${esc(f.host)}</a></td>`
     +`<td class="nm" title="${esc(f.check_name)} · ${esc(f.inherent_src)}">${esc(f.check_name)}</td><td class="sub">${esc(f.exposure||'—')}</td><td class="sub">${esc(f.business||'—')}</td>`
-    +`<td>${f.technique?'<span class="tech">'+esc(f.technique)+'</span>':'<span class="sub">—</span>'}</td></tr>`,{cols:7});
+    +`<td>${f.technique?'<span class="tech">'+esc(f.technique)+'</span>':'<span class="sub">—</span>'}</td>`
+    +`<td>${auditRuleLink({audit_file:f.audit_file,check_name:f.check_name,check_id:f.check_id,asset:{uuid:f.uuid,hostname:f.host,ip:f.ip||''},source:'Configuration Priority'},'⚖')}</td></tr>`,{cols:8});
   hPaginate('tAssets',D.assets||[],a=>`<tr><td title="${esc(a.uuid)}">${host(a)}</td><td>${cpr(a.cpr,a.band)}</td><td class="mono">${N(a.failed)}</td>`
     +`<td class="nm" title="${esc((a.worst||{}).check_name)}">${esc((a.worst||{}).check_name||'')}</td><td class="sub">${esc(a.exposure||'—')}</td>`
     +`<td class="mono">${a.crown?'👑 ':''}${esc(a.acr==null||a.acr===''?'—':a.acr)}</td><td><a class="applink" href="${esc(deepFor('',a.uuid))}" title="Compliance Drill-down for this asset">🔍</a> <a class="applink" href="/agents/argos/page.html?target=${encodeURIComponent(a.uuid)}" title="Asset Dossier">🔦</a></td></tr>`,{cols:7});
@@ -194,7 +197,7 @@ function methodCard(M){ const P=M.points||{}, th=M.threat||{};
     +'<li><b>Threat</b> — the ATT&amp;CK techniques the failure enables: the audit\'s own ATTACK references when present, else the class\'s. Each technique starts at its baseline prevalence (<span class="mono">'+esc(th.weights_source||'built-in')+'</span> — put your own threat intel there) and is lifted toward 1 by CISA KEV CVEs mapped to it ('+N(th.ctid_cves)+' CVEs in the CTID mapping · KEV '+esc(th.kev_catalog||'?')+', '+esc(th.kev_source||'?')+') and an open KEV finding mapped to it in this navi.db ('+N(th.estate_kev_cves)+' open KEV CVEs). Threat is technique-level: no public feed scores individual misconfigurations.</li>'
     +'<li><b>Exposure</b> — attack-path target or an internet / external / DMZ tag (full), attack-path entry (0.8), an open KEV finding (0.7), an open critical finding (0.4).</li>'
     +'<li><b>Business</b> — crown jewel ('+esc(M.crown||'')+') full marks, else ACR ÷ 10; no ACR counts as half.</li>'
-    +'<li><b>Not rated</b> — WARNING results (manual review) and passed checks. Warnings are counted on the glance.</li></ul>'
+    +'<li><b>Not rated</b> — WARNING results (manual review), passed checks, and results an active <b>Accept result</b> rule covers (Recast &amp; Accept — decided, counted on the glance). With a <b>Change result</b> rule, its new result is the one rated.</li></ul>'
     +'<div style="overflow-x:auto"><table class="nocsv"><thead><tr><th>Control class</th><th>Inherent</th><th>Techniques</th></tr></thead><tbody>'
     +(M.classes||[]).map(c=>`<tr><td>${esc(c.label)}</td><td class="mono">${esc(c.inherent)}</td><td>${(c.techniques||[]).map(t=>'<span class="tech">'+esc(t)+'</span>').join('')||'<span class="sub">—</span>'}</td></tr>`).join('')
     +'</tbody></table></div></section>';

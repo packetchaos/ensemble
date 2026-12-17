@@ -49,8 +49,13 @@ def load(db_path=None) -> dict:
     rs = rc.rules(db_path)
     m = rc.matcher(db_path)
     d = rc.decisions(db_path)
+    au = rc.audit_rules(db_path).info()
+    mi = m.info()
+    # compliance rules navi.db can't apply are listed with the vulnerability ones (build 543)
+    mi = dict(mi, unevaluable=(mi.get("unevaluable") or []) + au["unevaluable"],
+              unevaluable_total=int(mi.get("unevaluable_total") or 0) + au["unevaluable_total"])
     return {"ok": True, "synced": True, "rules": rs[:2000], "total": len(rs),
-            "summary": rc.summary(rs), "matcher": m.info(), "decisions": d.info(),
+            "summary": rc.summary(rs), "matcher": mi, "decisions": d.info(), "audit": au,
             "governance": governance(rs)}
 
 
@@ -69,12 +74,16 @@ def governance(rs) -> dict:
 
 
 def impacts(db_path=None, ids=None, limit=200) -> dict:
-    """Per-rule coverage of navi.db's open findings for the active HOST rules (≤ limit)."""
-    rs = [r for r in rc.rules(db_path) if r["status"] == "active" and (r.get("resource_type") or "HOST") == "HOST"]
+    """Per-rule coverage for the active rules (≤ limit): HOST rules → open findings in `vulns`;
+    HOST_AUDIT rules (Accept result / Change result, build 543) → results in `compliance`."""
+    every = rc.rules(db_path)
+    rs = [r for r in every if r["status"] == "active" and (r.get("resource_type") or "HOST") == "HOST"]
+    aud = [r for r in every if r["status"] == "active" and rc._is_audit(r)]
     if ids:
         want = {str(i) for i in ids}
         rs = [r for r in rs if r["rule_id"] in want]
-    out = {}
+        aud = [r for r in aud if r["rule_id"] in want]
+    out = {r["rule_id"]: dict(rc.audit_impact(r, db_path), source="compliance") for r in aud[:limit]}
     if rc.recorded(db_path):
         # navi recorded each finding's recast state and rule: count exactly what Tenable applied
         ib = db.indexed_by("hx_v_mod", db_path)
@@ -88,12 +97,12 @@ def impacts(db_path=None, ids=None, limit=200) -> dict:
         for r in rs:
             out[r["rule_id"]] = got.get(r["rule_id"]) or {"ok": True, "findings": 0, "assets": 0, "plugins": 0,
                                                          "source": "findings"}
-        return {"ok": True, "impact": out, "counted": len(out), "active_host": len(rs), "limited": False,
-                "source": "findings"}
+        return {"ok": True, "impact": out, "counted": len(out), "active_host": len(rs), "active_audit": len(aud),
+                "limited": len(aud) > limit, "source": "findings"}
     for r in rs[:limit]:
         out[r["rule_id"]] = rc.impact(r, db_path)
-    return {"ok": True, "impact": out, "counted": len(out), "active_host": len(rs),
-            "limited": len(rs) > limit, "source": "rules"}
+    return {"ok": True, "impact": out, "counted": len(out), "active_host": len(rs), "active_audit": len(aud),
+            "limited": len(rs) > limit or len(aud) > limit, "source": "rules"}
 
 
 # --------------------------------------------------------------------------- drafts → specs
@@ -206,6 +215,11 @@ def resolve(draft: dict, db_path=None) -> dict:
 
 
 def _auto_name(act, d, t):
+    if t.get("audit_name") or t.get("audit_file"):          # a compliance (HOST_AUDIT) rule
+        head = {"ACCEPT_RESULT": "Accept result",
+                "CHANGE_RESULT": "Change result → " + (d.get("compliance_result") or "?").upper()}.get(act, act or "Rule")
+        where = " on " + ", ".join(map(str, (t.get("hosts") or [])[:2])) if t.get("hosts") else ""
+        return f"{head}: {t.get('audit_name') or t.get('audit_file')}{where}"[:200]
     what = (t.get("routes") or t.get("paths") or t.get("plugin_name_like") or t.get("cves")
             or [("plugin " + ", ".join(map(str, (t.get("plugin_ids") or [])[:3])))] or ["findings"])
     head = {"ACCEPT": "Accept", "RECAST": "Recast → " + (d.get("severity") or "?").upper(),
@@ -215,9 +229,11 @@ def _auto_name(act, d, t):
 
 def preview(draft, db_path=None) -> dict:
     r = resolve(draft, db_path)
-    r["impact"] = (rc.impact(r["spec"]["filter"], db_path, budget="run")
-                   if r["spec"]["resource_type"] == "HOST" and r["conditions"] else
-                   {"ok": False, "reason": "coverage is counted for HOST rules only"})
+    rt = r["spec"]["resource_type"]
+    r["impact"] = (rc.impact(r["spec"]["filter"], db_path, budget="run") if rt == "HOST" and r["conditions"] else
+                   rc.audit_impact(r["spec"]["filter"], db_path, action=r["spec"].get("action"), budget="run")
+                   if rt == "HOST_AUDIT" and r["conditions"] else
+                   {"ok": False, "reason": "coverage is counted for HOST and HOST_AUDIT rules"})
     return r
 
 

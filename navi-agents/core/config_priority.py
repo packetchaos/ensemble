@@ -48,10 +48,10 @@ import os
 import re
 import threading
 
-from core import db
+from core.compliance import db   # effective results: Accept / Change result rules applied (build 543)
 from core import crown as _crown
 
-VERSION = 1
+VERSION = 2   # 2 (543): Accept result / Change result rules applied; findings carry ip
 TAG_CATEGORY = "Config Priority"
 BANDS = (("Critical", 9.0), ("High", 7.0), ("Medium", 4.0), ("Low", 0.0))
 BAND_NAMES = tuple(b for b, _ in BANDS)
@@ -518,14 +518,14 @@ def overview(path=None, scope=None, scores=None, kev_catalog=None) -> dict:
     blank = (None, None, None, False, 0.0, None)
 
     # 3) stream every result
-    kpi = {"results": 0, "passed": 0, "failed": 0, "warning": 0, "other": 0}
+    kpi = {"results": 0, "passed": 0, "failed": 0, "warning": 0, "accepted": 0, "other": 0}
     fb = dict.fromkeys(BAND_NAMES, 0)                       # findings by band
     assets = {}                                             # uuid -> [max, nfail, worst check idx, sum]
     bench = {}                                              # audit file -> counts + weights
     tech_use = {}                                           # technique -> [controls set, findings]
     heap, seq = [], 0
     total_cpr = 0.0
-    for r in db.iter(f"SELECT asset_uuid u, {af} af, {cid} cid, check_name nm, status st FROM compliance "
+    for r in db.iter(f"SELECT asset_uuid u, {af} af, {cid} cid, check_name nm, upper(status) st FROM compliance "
                      f"WHERE 1=1{ssql}", sargs, path=path, tuples=True):
         u, a, c, n, st = r
         st = str(st or "").upper()
@@ -547,6 +547,9 @@ def overview(path=None, scope=None, scores=None, kev_catalog=None) -> dict:
             kpi["warning"] += 1
             p["warning"] += 1
             b["warning"] += 1
+            continue
+        if st.startswith("ACCEPT"):              # decided by an Accept result rule — not rated
+            kpi["accepted"] += 1
             continue
         if not st.startswith("FAIL"):
             kpi["other"] += 1
@@ -600,7 +603,7 @@ def overview(path=None, scope=None, scores=None, kev_catalog=None) -> dict:
     findings = []
     for cpr, _s, u, i, pts in sorted(heap, reverse=True):
         p, c = checks[i], ctx.get(u, blank)
-        findings.append(dict(ctl(i), uuid=u, host=host_of(u), cpr=cpr, band=band(cpr),
+        findings.append(dict(ctl(i), uuid=u, host=host_of(u), ip=c[1], cpr=cpr, band=band(cpr),
                              parts={k2: round(v2, 2) for k2, v2 in pts.items()},
                              inherent_src=p["inherent_src"], technique=p["threat_driver"],
                              exposure=c[5], business=_business(c[2], c[3])[1]))

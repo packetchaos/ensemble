@@ -112,7 +112,8 @@ async function load(){
 function renderGlanceAll(){
   const s=D.summary||{}, gv=D.governance||{}, ba=s.by_action||{}, m=D.matcher||{}, rt=s.recast_to||{};
   const imp=Object.values(IMP), hasImp=imp.length>0;
-  const covF=imp.reduce((a,x)=>a+((x&&x.ok&&x.findings)||0),0), covA=imp.reduce((a,x)=>a+((x&&x.ok&&x.assets)||0),0);
+  const vi=imp.filter(x=>x&&x.unit!=='results'), ai=imp.filter(x=>x&&x.unit==='results');   // compliance rules count results, not findings
+  const covF=vi.reduce((a,x)=>a+((x&&x.ok&&x.findings)||0),0), covA=vi.reduce((a,x)=>a+((x&&x.ok&&x.assets)||0),0);
   renderGlance('glx',[
     {title:'Rules', hero:{v:glanceNum(s.active), l:'active rules', u:`${N(s.total)} in navi.db · ${N(s.disabled)} disabled · ${N(s.expired)} expired`, sev:'info', filter:'active'},
      bar:[{label:'Accept',value:ba.ACCEPT||0,color:'s6'},{label:'Recast',value:ba.RECAST||0,color:'med'},{label:'Accept result',value:ba.ACCEPT_RESULT||0,color:'s4'},{label:'Change result',value:ba.CHANGE_RESULT||0,color:'s3'}],
@@ -146,7 +147,7 @@ function renderRules(){
   const rows=(D&&D.rules||[]).filter(segOk).filter(r=>!q||[r.rule_name,r.comment,r.description,(r.plugin_ids||[]).join(' '),(r.cves||[]).join(' '),(r.conditions||[]).join(' ')].join(' ').toLowerCase().includes(q));
   document.getElementById('ruleCount').textContent='('+N(rows.length)+(D&&D.total>rows.length?' of '+N(D.total):'')+')';
   hPageReset('ruleTbl'); hPaginate('ruleTbl', rows, r=>{ const im=IMP[r.rule_id];
-    const cov=im?(im.ok?`<b>${N(im.findings)}</b> findings<br><span class="sub">${N(im.assets)} assets</span>`:`<span class="sub" title="${esc(im.reason||'')}">not here</span>`):'<span class="sub">—</span>';
+    const cov=im?(im.ok?`<b>${N(im.findings)}</b> ${im.unit==='results'?'audit results':'findings'}<br><span class="sub">${N(im.assets)} assets${im.unit==='results'?' · '+N(im.controls)+' checks':''}</span>`:`<span class="sub" title="${esc(im.reason||'')}">not here</span>`):'<span class="sub">—</span>';
     const btns=[r.status==='disabled'?`<button class="btn ghost sm" data-en="${esc(r.rule_id)}">⏵ Enable</button>`:`<button class="btn ghost sm" data-dis="${esc(r.rule_id)}">⏸ Disable</button>`,
       `<button class="btn ghost sm" data-ext="${esc(r.rule_id)}">📅 Expiry</button>`,`<button class="btn ghost sm" data-del="${esc(r.rule_id)}">🗑 Delete</button>`,
       `<a class="btn ghost sm" href="/web/recast-log.html?rule_id=${encodeURIComponent(r.rule_id)}" title="Every action the Ensemble took on this rule">🕘 History</a>`].join(' ');
@@ -172,7 +173,7 @@ async function runImpact(){ const b=document.getElementById('runImpact'); b.disa
   let o; try{ o=await runAgentJob('recast','impact',{}, {label:'Recast & Accept coverage'}); }catch(e){ o={ok:false,error:e.message}; }
   b.disabled=false; const r=(o&&o.result)||o||{};
   if(!r.ok){ flash('flash','✗ '+esc(r.error||r.message||'failed'),'crit'); return; }
-  IMP=r.impact||{}; flash('flash','✓ coverage counted for '+N(r.counted)+' active HOST rule(s)'+(r.limited?' (the newest '+N(r.counted)+' of '+N(r.active_host)+')':'')
+  IMP=r.impact||{}; flash('flash','✓ coverage counted for '+N(r.counted)+' active rule(s)'+(r.active_audit?' ('+N(r.active_audit)+' compliance)':'')+(r.limited?' — the newest per type':'')
     +(r.source==='findings'?' — exact: from the recast state navi recorded on each finding.':' — estimated from the rules (sync vulns with a current navi to record each finding\'s recast state).'),'ok');
   renderGlanceAll(); renderRules(); }
 
@@ -201,7 +202,7 @@ async function del(id){ const r=byId(id);
 function draftHtml(x,i){ const s=x.spec||{}, im=x.impact||{}, bad=(x.problems||[]).length;
   return `<div class="draft ${bad?'bad':''}"><div class="toolbar" style="margin:0;gap:8px;flex-wrap:wrap"><span class="act ${esc(s.action)}">${esc(ACTL[s.action]||s.action||'?')} ${esc(s.action==='RECAST'?'→ '+(s.severity||'?'):'')}</span><b>${esc(s.rule_name||'')}</b>
     <span class="sub">${s.expires_at?'expires '+esc(s.expires_at):'<span style="color:var(--warn,#e7c66b)">no expiry</span>'}</span>
-    <span class="sub" style="margin-left:auto">${im.ok?'covers <b>'+N(im.findings)+'</b> open findings on <b>'+N(im.assets)+'</b> assets':esc(im.reason||'')}</span>
+    <span class="sub" style="margin-left:auto">${im.ok?'covers <b>'+N(im.findings)+'</b> '+(im.unit==='results'?'audit results':'open findings')+' on <b>'+N(im.assets)+'</b> assets':esc(im.reason||'')}</span>
     ${bad?'':`<button class="btn sm" data-c="${i}">⚖ Create rule</button>`}<button class="btn ghost sm" data-e="${i}">✎ Edit</button></div>
     <div class="cond" style="margin-top:6px">${esc((x.conditions||[]).join('\n')||'(no filter)')}</div>
     ${s.comment?'<div class="sub" style="margin-top:4px">Justification: '+esc(s.comment)+'</div>':''}
@@ -223,7 +224,7 @@ async function ask(){ const prompt=document.getElementById('prompt').value.trim(
   else flashClear('askFlash');
   renderDrafts(); }
 function confirmText(s,im){ return 'Create this '+(ACTL[s.action]||s.action)+' rule in Tenable VM?\n\n'+(s.rule_name||'')+(s.action==='RECAST'?'\nNew severity: '+s.severity:'')
-  +'\nExpires: '+(s.expires_at||'never')+(s.comment?'\nJustification: '+s.comment:'')+'\n\n'+(im&&im.ok?'Covers '+N(im.findings)+' open findings on '+N(im.assets)+' assets in navi.db.\n':'')+GATE_NOTE(); }
+  +'\nExpires: '+(s.expires_at||'never')+(s.comment?'\nJustification: '+s.comment:'')+'\n\n'+(im&&im.ok?'Covers '+N(im.findings)+' '+(im.unit==='results'?'audit results':'open findings')+' on '+N(im.assets)+' assets in navi.db.\n':'')+GATE_NOTE(); }
 async function createDraft(i){ const x=DRAFTS[i]; if(!x||x._done) return;
   if(!confirm(confirmText(x.spec,x.impact)+'\n\n'+(x.conditions||[]).slice(0,8).join('\n'))) return;
   flash('dfl'+i,'<span class="spin"></span> sending to navi…','run');

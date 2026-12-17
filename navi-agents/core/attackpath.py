@@ -331,7 +331,9 @@ def _load(path=None, crown_acr=None):
 
     # compliance — FAILED controls become enablers (or context)
     if "check_name" in _cols("compliance", path):
-        for r in _q("SELECT asset_uuid, check_name, audit_file FROM compliance WHERE upper(status)='FAILED'", path=path):
+        from core import compliance as _comp      # effective results: an accepted failure is decided (build 543)
+        for r in _q(_comp.effective("SELECT asset_uuid, check_name, audit_file FROM compliance WHERE upper(status)='FAILED'", path),
+                    path=path):
             a = assets.get(r.get("asset_uuid"))
             if not a:
                 continue

@@ -829,3 +829,233 @@ def ignored_findings(path=None, scope_frag="", scope_args=()):
     for pid, au in pairs:
         r = rmap.get(pid) or rmap.get(str(pid))
         yield pid, au, (r[1] if r else None), tuple(paths.get((pid, au), ()))
+
+
+# --------------------------------------------------------------------------- compliance (HOST_AUDIT)
+# Build 543. Accept result / Change result rules apply to host-audit results — navi.db's
+# `compliance` table — and every condition they use resolves from navi.db:
+#     compliance.audit_file   → compliance.audit_file
+#     compliance.audit_name   → compliance.check_name (the audit item's name)
+#     asset.name / asset.ipv4_addresses / asset.id / asset.uuid → compliance.asset_uuid
+# Rather than a per-row Python matcher, the active rules compile to ONE SQL expression for a row's
+# EFFECTIVE result, used in place of upper(status) by every compliance page:
+#     CASE WHEN <accept rule> AND <failed/warning> THEN 'ACCEPTED'
+#          WHEN <change rule> THEN '<PASSED|FAILED|WARNING>' … ELSE upper(status) END
+# 'ACCEPTED' matches none of LIKE 'PASS%' / 'FAIL%' / 'WARN%', so an accepted failure drops out of
+# every pass / fail / warning count and pass rate on its own (decided, not failing), and pages that
+# want it count it separately. With no active audit rules the expression IS upper(status) — the SQL
+# every page ran before, so nothing changes and nothing costs more.
+# Precedence: Accept before Change; among Change rules the most recently updated wins (rules()
+# is newest first).
+# Index-friendly: a condition on audit_file / check_name is rewritten to the exact set of check_ids
+# it covers whenever that is provably the same rows (no check_id shared with a control outside the
+# condition, no NULL ids), so the expression reads only check_id + asset_uuid + status — columns all
+# three covering compliance indexes carry (⚡ Optimize). Otherwise it uses the column itself.
+AUDIT_COLS = {"compliance.audit_file": "audit_file", "compliance.audit_name": "check_name"}
+_A = "\x00A\x00"                                  # alias placeholder in compiled predicates
+MAX_EXPR_BYTES = 200_000                          # a rule set past this is reported, not inlined
+
+
+def _lit(v):
+    return "'" + str(v).replace("'", "''") + "'"
+
+
+def _in(col, vals):
+    vals = sorted({str(v) for v in vals})
+    if not vals:
+        return "0"
+    return f"{_A}{col} IN ({','.join(_lit(v) for v in vals)})"
+
+
+class _AuditKeys:
+    """The (audit_file, check_id, check_name) controls in navi.db — to turn a condition on
+    audit_file / check_name into an exact check_id set."""
+
+    def __init__(self, path=None):
+        self.path, self._keys = path, None
+
+    def keys(self):
+        if self._keys is None:
+            try:
+                from core import compliance as _c
+                self._keys = [(a, c, n) for a, c, n, _x in _c.control_profiles(self.path)]
+            except Exception as _e:
+                _swallowed(_e)
+                self._keys = []
+        return self._keys
+
+    def as_ids(self, col, vals):
+        """check_id IN (…) equivalent to `col IN vals`, or None when it wouldn't be exact."""
+        pos = 0 if col == "audit_file" else 2
+        want = set(vals)
+        inside, outside = set(), set()
+        for k in self.keys():
+            if k[1] is None:
+                return None
+            (inside if k[pos] in want else outside).add(k[1])
+        if inside & outside:
+            return None
+        return inside
+
+
+def _audit_cond_sql(c, res, keys):
+    prop, op = c.get("property"), str(c.get("operator") or "").lower()
+    vals = _values(c)
+    if op != "eq":
+        raise NotEvaluable(f"{prop} {op or '?'} — only 'eq' conditions can be checked from navi.db")
+    if prop in AUDIT_COLS:
+        col = AUDIT_COLS[prop]
+        ids = keys.as_ids(col, vals) if keys is not None else None
+        return _in("check_id", ids) if ids is not None else _in(col, vals)
+    if prop == PROP_NAME:
+        return _in("asset_uuid", res.names(vals))
+    if prop == PROP_IP:
+        return _in("asset_uuid", res.ips(vals))
+    if prop in PROP_ASSET_IDS:
+        return _in("asset_uuid", vals)
+    raise NotEvaluable(f"{prop} — not a property navi.db's compliance table can resolve")
+
+
+def audit_filter_sql(flt, res, keys=None) -> str:
+    """A HOST_AUDIT filter → a SQL predicate over compliance rows (alias placeholder _A)."""
+    if not isinstance(flt, dict) or not flt:
+        raise NotEvaluable("empty filter")
+    for key, joiner in (("and", " AND "), ("or", " OR ")):
+        conds = flt.get(key)
+        if isinstance(conds, list) and conds:
+            parts = [audit_filter_sql(c, res, keys) if isinstance(c, dict) and ("and" in c or "or" in c)
+                     else _audit_cond_sql(c, res, keys) for c in conds]
+            return "(" + joiner.join(parts) + ")"
+    raise NotEvaluable("empty filter")
+
+
+def _is_audit(r):
+    return ((r.get("resource_type") or "").upper() == "HOST_AUDIT"
+            and (r.get("action") or "").upper() in AUDIT_ACTIONS)
+
+
+class AuditRules:
+    """The active Accept result / Change result rules, compiled for navi.db as it is now."""
+
+    def __init__(self, rs, path=None):
+        res, keys = _Resolver(path), _AuditKeys(path)
+        self.items = []              # [{rule_id, rule_name, action, result, pred}]
+        self.unevaluable = []
+        for r in rs:
+            if r["status"] != "active" or not _is_audit(r):
+                continue
+            act = r["action"].upper()
+            result = (r.get("compliance_result") or "").upper()
+            if act == "CHANGE_RESULT" and result not in COMPLIANCE_RESULTS:
+                self.unevaluable.append({"rule_id": r["rule_id"], "rule_name": r["rule_name"], "action": act,
+                                         "reason": "Change result rule without a PASSED / FAILED / WARNING result"})
+                continue
+            try:
+                pred = audit_filter_sql(r.get("filter") or {}, res, keys)
+            except NotEvaluable as e:
+                self.unevaluable.append({"rule_id": r["rule_id"], "rule_name": r["rule_name"],
+                                         "action": act, "reason": str(e)})
+                continue
+            self.items.append({"rule_id": r["rule_id"], "rule_name": r["rule_name"], "action": act,
+                               "result": result if act == "CHANGE_RESULT" else "ACCEPTED", "pred": pred})
+        # Accept before Change; Change rules newest first (rules() order)
+        self.items.sort(key=lambda x: 0 if x["action"] == "ACCEPT_RESULT" else 1)
+        whens = self._whens(lambda it: _lit(it["result"]))
+        self.too_big = len(whens) > MAX_EXPR_BYTES
+        if self.too_big:
+            self.unevaluable.append({"rule_id": "", "rule_name": "(all compliance rules)", "action": "",
+                                     "reason": "the compliance rules name too many assets to apply locally "
+                                               "(over %d KB of SQL)" % (MAX_EXPR_BYTES // 1000)})
+
+    def _whens(self, then):
+        out = []
+        for it in self.items:
+            cond = it["pred"]
+            if it["action"] == "ACCEPT_RESULT":       # accepting only changes a failed / warning result
+                cond = f"({cond} AND (upper({_A}status) LIKE 'FAIL%' OR upper({_A}status) LIKE 'WARN%'))"
+            out.append(f" WHEN {cond} THEN {then(it)}")
+        return "".join(out)
+
+    def __bool__(self):
+        return bool(self.items) and not self.too_big
+
+    def status_sql(self, alias=""):
+        """The effective result of a row: 'PASSED' / 'FAILED' / 'WARNING' / 'ACCEPTED' / …"""
+        a = (alias + ".") if alias else ""
+        if not self:
+            return f"upper({a}status)"
+        return ("(CASE" + self._whens(lambda it: _lit(it["result"])) + f" ELSE upper({_A}status) END)").replace(_A, a)
+
+    def rule_sql(self, alias=""):
+        """The rule_id that decided a row, or NULL — for showing which rule applied."""
+        a = (alias + ".") if alias else ""
+        if not self:
+            return "NULL"
+        return ("(CASE" + self._whens(lambda it: _lit(it["rule_id"])) + " ELSE NULL END)").replace(_A, a)
+
+    def pred_sql(self, rule_id, alias=""):
+        a = (alias + ".") if alias else ""
+        for it in self.items:
+            if it["rule_id"] == rule_id:
+                return it["pred"].replace(_A, a)
+        return None
+
+    def names(self):
+        return {it["rule_id"]: it["rule_name"] for it in self.items}
+
+    def info(self) -> dict:
+        return {"accept_result_rules": sum(1 for i in self.items if i["action"] == "ACCEPT_RESULT"),
+                "change_result_rules": sum(1 for i in self.items if i["action"] == "CHANGE_RESULT"),
+                "unevaluable": self.unevaluable[:50], "unevaluable_total": len(self.unevaluable),
+                "applied": bool(self)}
+
+
+_ALOCK = threading.Lock()
+_ACACHE = {}                                     # navi.db signature -> AuditRules
+
+
+def audit_rules(path=None) -> AuditRules:
+    """The compiled compliance rules for navi.db as it is now (cached until navi.db changes).
+    No recast table / no audit rules → an empty AuditRules (status_sql() == upper(status))."""
+    sig = _sig(path)
+    with _ALOCK:
+        a = _ACACHE.get(sig) if sig else None
+    if a is not None:
+        return a
+    rs = [r for r in rules(path) if _is_audit(r)] if has_table(path) else []
+    a = AuditRules(rs, path)
+    if sig:
+        with _ALOCK:
+            _ACACHE.clear()
+            _ACACHE[sig] = a
+    return a
+
+
+def audit_impact(rule_or_filter, path=None, action=None, budget="job") -> dict:
+    """Compliance results and assets a HOST_AUDIT rule (or a draft filter) covers in navi.db:
+    {ok, findings (results), assets, controls, failed} — or {ok:False, reason}. An Accept result
+    rule counts only failed / warning results (accepting a pass changes nothing)."""
+    if isinstance(rule_or_filter, dict) and "filter" in rule_or_filter:
+        flt, action = rule_or_filter.get("filter"), (action or rule_or_filter.get("action"))
+    else:
+        flt = rule_or_filter
+    try:
+        has = bool(db.query("SELECT 1 FROM sqlite_master WHERE type='table' AND name='compliance'", path=path))
+    except Exception:
+        has = False
+    if not has:
+        return {"ok": False, "reason": "navi.db has no compliance table — navi config update compliance"}
+    try:
+        pred = audit_filter_sql(flt or {}, _Resolver(path), _AuditKeys(path)).replace(_A, "")
+    except NotEvaluable as e:
+        return {"ok": False, "reason": str(e)}
+    if (action or "").upper() == "ACCEPT_RESULT":
+        pred = f"({pred} AND (upper(status) LIKE 'FAIL%' OR upper(status) LIKE 'WARN%'))"
+    try:
+        r = (db.query("SELECT COUNT(*) n, COUNT(DISTINCT asset_uuid) a, COUNT(DISTINCT check_id) c, "
+                      "SUM(CASE WHEN upper(status) LIKE 'FAIL%' THEN 1 ELSE 0 END) f FROM compliance WHERE " + pred,
+                      path=path, budget=budget) or [{}])[0]
+    except db.QueryTimeout:
+        return {"ok": False, "reason": "timed out counting results — run ⚡ Optimize, then try again"}
+    return {"ok": True, "findings": int(r.get("n") or 0), "assets": int(r.get("a") or 0),
+            "controls": int(r.get("c") or 0), "failed": int(r.get("f") or 0), "unit": "results"}

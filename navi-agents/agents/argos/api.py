@@ -581,9 +581,10 @@ def _glance(uuid, tags, vrows=None, certs=None):
     # ---- compliance (Minos / Tiresias)
     if "asset_uuid" in _cols("compliance"):
         try:
-            r = db.query("SELECT SUM(CASE WHEN upper(status) LIKE 'PASS%' THEN 1 ELSE 0 END) p, "
+            from core import compliance as _comp  # effective results (Accept / Change result rules)
+            r = db.query(_comp.effective("SELECT SUM(CASE WHEN upper(status) LIKE 'PASS%' THEN 1 ELSE 0 END) p, "
                          "SUM(CASE WHEN upper(status) LIKE 'FAIL%' THEN 1 ELSE 0 END) f, COUNT(*) n "
-                         "FROM compliance WHERE asset_uuid=?", (uuid,), budget="open")[0]
+                         "FROM compliance WHERE asset_uuid=?"), (uuid,), budget="open")[0]
             p_, f_ = int(r.get("p") or 0), int(r.get("f") or 0)
             if r.get("n"):
                 g["compliance"] = {"pass_pct": round(100.0 * p_ / (p_ + f_), 1) if (p_ + f_) else None,

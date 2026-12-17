@@ -7,7 +7,7 @@
 .seclbl{font-family:var(--mono);font-size:10.5px;letter-spacing:.14em;text-transform:uppercase;color:var(--ink-3);margin:0 0 8px}
 .applink{color:var(--accent);text-decoration:none;font-weight:600}.applink:hover{text-decoration:underline}
 .st{display:inline-block;padding:1px 8px;border-radius:100px;font-size:10.5px;font-weight:700;font-family:var(--mono);text-transform:uppercase}
-.st-passed{background:var(--panel-2);color:var(--ok)}.st-failed{background:var(--crit-bg);color:var(--crit)}.st-warning{background:var(--med-bg);color:var(--med)}.st-unknown{background:var(--panel-2);color:var(--ink-3)}
+.st-passed{background:var(--panel-2);color:var(--ok)}.st-failed{background:var(--crit-bg);color:var(--crit)}.st-warning{background:var(--med-bg);color:var(--med)}.st-accepted{background:var(--panel-2);color:#6ea8ff}.st-unknown{background:var(--panel-2);color:var(--ink-3)}
 .sv{display:inline-block;padding:1px 7px;border-radius:100px;font-size:10px;font-weight:700;font-family:var(--mono);text-transform:uppercase}
 .sv-critical{background:var(--crit-bg);color:var(--crit)}.sv-high{background:var(--high-bg);color:var(--high)}.sv-medium{background:var(--med-bg);color:var(--med)}.sv-low{background:var(--panel-2);color:var(--low)}.sv-info{background:var(--panel-2);color:var(--ink-3)}
 .fwchip{font-size:11px;background:var(--panel-2);border:1px solid var(--line);border-radius:100px;padding:2px 8px;color:var(--ink-2)}
@@ -94,7 +94,7 @@ let LENS='asset', AUD=null, AFILE='';
 let COHF=q('f'), COH=null;
 function setURL(){ const p=new URLSearchParams(); if(CURR) p.set('asset',CURR); if(COHF) p.set('f',COHF);
   try{ history.replaceState(null,'','?'+p.toString()); }catch(_){} }
-const STAT=[['all','All'],['failed','Failed'],['warning','Warning'],['passed','Passed']];
+const STAT=[['all','All'],['failed','Failed'],['warning','Warning'],['accepted','Accepted'],['passed','Passed']];
 const SEVO=['critical','high','medium','low','info'];
 const fnum=n=>(n==null?'—':Number(n).toLocaleString());
 function q(k){ return new URLSearchParams(location.search).get(k)||''; }
@@ -201,14 +201,14 @@ function renderAsset(){
 
   // ---- audit checks (filterable) ----
   const checks=DET.checks||[];
-  const counts={all:checks.length}; ['failed','warning','passed'].forEach(k=>counts[k]=checks.filter(c=>c.status===k).length);
+  const counts={all:checks.length}; ['failed','warning','accepted','passed'].forEach(k=>counts[k]=checks.filter(c=>c.status===k).length);
   h+='<section class="card" id="ccard" style="margin-top:16px"><div class="toolbar"><div><h3 style="margin:0">Audit checks</h3>'
     +'<p class="sub" style="margin:2px 0 0">Click a control for actual vs expected, the fix, and its framework mappings.</p></div>'
     +'<span class="chip" style="margin-left:auto" id="ccount"></span></div>'
     +'<div class="segbar" id="cseg">'+STAT.map(([k,l])=>`<button class="seg${k===CFILTER?' on':''}" data-st="${k}">${l} <b>${counts[k]||0}</b></button>`).join('')+'</div>'
     +'<div style="overflow-x:auto"><table id="ctbl" class="nocsv"><colgroup><col style="width:86px"><col><col style="width:120px"></colgroup>'
     +'<thead><tr><th>Status</th><th>Control</th><th>Frameworks</th></tr></thead><tbody>'
-    +(checks.length?checks.map((c,i)=>`<tr data-st="${esc(c.status)}"${COH&&COH.kind==='check'&&String(c.check_id)===COH.key?' class="hl" title="the control you came from"':''}><td>${stpill(c.status)}</td>`
+    +(checks.length?checks.map((c,i)=>`<tr data-st="${esc(c.status)}"${COH&&COH.kind==='check'&&String(c.check_id)===COH.key?' class="hl" title="the control you came from"':''}><td>${stpill(c.status)}${c.decided_by?'<div class="sub" style="font-size:10.5px;white-space:nowrap" title="'+esc('decided by the rule “'+c.decided_by.rule_name+'” — the scan reported '+c.scanned)+'">⚖ scan: '+esc(c.scanned)+'</div>':''}</td>`
       +`<td title="${esc(c.check_name)}"><a class="cname" data-i="${i}">${esc(ctrlShort(c.check_name))}</a></td>`
       +`<td class="mono" style="color:var(--ink-3)">${(c.frameworks||[]).length||'—'}</td></tr>`).join('')
       +'<tr id="crow-empty" style="display:none"><td colspan="3" class="sub">No checks match this filter.</td></tr>'
@@ -247,6 +247,10 @@ function openCheck(i){
   const st=document.getElementById('ostat'); st.className='st st-'+c.status; st.textContent=c.status;
   document.getElementById('otitle').textContent=ctrlShort(c.check_name);
   const P=[];
+  if(c.decided_by)P.push('<div class="olbl">decided by a rule</div><div class="opre">⚖ <b>'+esc(c.decided_by.rule_name)+'</b> — the scan reported <b>'+esc(c.scanned)+'</b>; this rule makes it <b>'+esc(c.status)+'</b>. <a class="applink" href="/agents/recast/page.html">Recast &amp; Accept ↗</a></div>');
+  if(c.status==='failed'||c.status==='warning'||c.decided_by){ const da=(DET&&DET.asset)||{};
+    P.push('<p style="margin:10px 0 0">'+auditRuleLink({audit_file:c.audit_file||'',check_name:c.check_name,check_id:c.check_id,
+      asset:{uuid:da.uuid||CURR,hostname:da.hostname||'',ip:da.ip||''},source:'Compliance Drill-down'},'⚖ Accept or change this result')+'</p>'); }
   if(c.info)P.push('<div class="olbl">what it checks</div><div class="opre">'+esc(c.info)+'</div>');
   if(c.expected)P.push('<div class="olbl">expected</div><div class="opre">'+esc(c.expected)+'</div>');
   if(c.actual)P.push('<div class="olbl">actual (found)</div><div class="opre">'+esc(c.actual)+'</div>');

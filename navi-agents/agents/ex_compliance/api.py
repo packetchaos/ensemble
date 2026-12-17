@@ -15,15 +15,17 @@ navi stores `reference` as a stringified Python list ("[{'framework': '800-53', 
 """
 import re
 
-from core import compliance, db
+from core import compliance
+from core.compliance import db   # effective results (Accept / Change result rules applied, build 543)
 
 _PAGE = 500
 _STATUS_SQL = {"failed": "upper(c.status) LIKE 'FAIL%'", "passed": "upper(c.status) LIKE 'PASS%'",
-               "warning": "upper(c.status) LIKE 'WARN%'",
-               "unknown": "NOT (upper(COALESCE(c.status,'')) LIKE 'FAIL%' OR upper(COALESCE(c.status,'')) LIKE "
-                          "'PASS%' OR upper(COALESCE(c.status,'')) LIKE 'WARN%')"}
+               "warning": "upper(c.status) LIKE 'WARN%'", "accepted": "upper(c.status) LIKE 'ACCEPT%'",
+               "unknown": "(c.status IS NULL OR NOT (upper(c.status) LIKE 'FAIL%' OR upper(c.status) LIKE 'PASS%' OR "
+                          "upper(c.status) LIKE 'WARN%' OR upper(c.status) LIKE 'ACCEPT%'))"}
 _ORDER = ("CASE WHEN upper(c.status) LIKE 'FAIL%' THEN 0 WHEN upper(c.status) LIKE 'WARN%' THEN 1 "
-          "WHEN upper(c.status) LIKE 'PASS%' THEN 3 ELSE 2 END, c.check_name, c.asset_uuid")
+          "WHEN upper(c.status) LIKE 'ACCEPT%' THEN 2 WHEN upper(c.status) LIKE 'PASS%' THEN 4 ELSE 3 END, "
+          "c.check_name, c.asset_uuid")
 _ROW = ("asset_uuid", "check_id", "check_name", "status", "audit_file", "actual_value", "expected_value",
         "solution", "info", "see_also", "reference")
 
@@ -92,6 +94,8 @@ def _page(cc, ac, where, args, limit, offset):
 
 def _select(cc, ac):
     cols = ["%s AS %s" % ("c." + n if n in cc else "NULL", n) for n in _ROW]
+    if "status" in cc:          # the effective result (rules applied) + what the scan reported
+        cols[_ROW.index("status")] = "upper(c.status) AS status, c.status AS status_scanned"
     if "check_info" in cc:                   # navi's column is check_info (no `info`)
         cols[_ROW.index("info")] = ("COALESCE(NULLIF(TRIM(c.info),''), c.check_info) AS info" if "info" in cc
                                     else "c.check_info AS info")
@@ -130,6 +134,7 @@ def search(p):
         " SUM(CASE WHEN upper(c.status) LIKE 'FAIL%' THEN 1 ELSE 0 END) AS failed,"
         " SUM(CASE WHEN upper(c.status) LIKE 'WARN%' THEN 1 ELSE 0 END) AS warning,"
         " SUM(CASE WHEN upper(c.status) LIKE 'PASS%' THEN 1 ELSE 0 END) AS passed,"
+        " SUM(CASE WHEN upper(c.status) LIKE 'ACCEPT%' THEN 1 ELSE 0 END) AS accepted,"
         " COUNT(DISTINCT CASE WHEN upper(c.status) LIKE 'FAIL%' THEN c.asset_uuid END) AS failing_assets"
         + _from(ac, "a.hostname" in where or "a.ip_address" in where) + where, args)
     kpi = {key: int(v or 0) for key, v in (dict(k[0]) if k else {}).items()}
@@ -141,6 +146,7 @@ def search(p):
         r = dict(r)
         r.pop("rid", None)
         r["status"] = compliance._norm_status(r.get("status"))
+        r["scanned_status"] = compliance._norm_status(r.get("status_scanned"))
         r["refs"] = _refs(r.pop("reference", None))
         out.append(r)
     return {"ok": True, "result": {"rows": out, "kpi": kpi, "offset": off, "page": off // n + 1,
@@ -167,7 +173,7 @@ def facets(p):
                                                   for f, c in sorted(fw.items(), key=lambda x: (-x[1], x[0]))]}}, 200
 
 
-_CSV = ("hostname", "ip_address", "asset_uuid", "status", "check_id", "check_name", "audit_file",
+_CSV = ("hostname", "ip_address", "asset_uuid", "status", "scanned_status", "check_id", "check_name", "audit_file",
         "actual_value", "expected_value", "refs", "solution")
 
 
@@ -188,6 +194,7 @@ def export(p):
         for r in db.iter(sql, tuple(args)):
             r = dict(r)
             r["status"] = compliance._norm_status(r.get("status"))
+            r["scanned_status"] = compliance._norm_status(r.get("status_scanned"))
             r["refs"] = _refs(r.get("reference"))
             yield [r.get(c) for c in _CSV]
     return exports.start("compliance-explorer", rows=rows, header=list(_CSV), total=total,

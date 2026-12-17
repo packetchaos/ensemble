@@ -2857,6 +2857,90 @@ function recastDialog(p){
     else { $('rcGo').disabled=false; flash($('rcMsg'),'✗ '+esc((o&&(o.message||o.error))||'failed')+' — recorded in the <a href="/web/recast-log.html">Recast log</a>.','crit'); } };
   setTimeout(()=>{ try{ $('rcAct').focus(); }catch(_){} },30);
 }
+/* ===== ⚖ Accept / Change result on a compliance check (build 543) ===========================
+   The compliance twin of recastDialog: a page renders auditRuleLink(payload, label) next to a
+   failing control or check result — payload = {audit_file, check_name, check_id, asset:{uuid,
+   hostname, ip} (optional), failed (optional count), source}. The dialog creates a Tenable
+   HOST_AUDIT rule: Accept result (the failure is accepted → "Accepted", out of every fail count)
+   or Change result → PASSED / WARNING / FAILED, on this host or every host running the check,
+   with an expiry and a justification. ▶ Preview resolves it against navi.db and counts the audit
+   results it covers; ⚖ Create rule goes through Recast & Accept's gated apply (writes + the Recast
+   gate + confirm) and the Recast log. Every compliance page reads the rule from navi.db once navi
+   has synced it (navi config update recast). */
+const _ARH={}; let _ARH_N=0;
+function auditRuleLink(payload, label){
+  const k='arh'+(++_ARH_N); _ARH[k]=Object.assign({}, payload||{});
+  return `<a href="/agents/recast/page.html" class="applink arh" data-arh="${k}" title="Accept this compliance result or change it with a Tenable rule — previewed and confirmed here, recorded in the Recast log" style="font-size:11.5px;white-space:nowrap">${esc(label||'⚖ Accept / Change result')}</a>`;
+}
+document.addEventListener('click', e=>{ const a=e.target&&e.target.closest&&e.target.closest('[data-arh]'); if(!a) return;
+  const v=_ARH[a.dataset.arh]; if(!v) return; e.preventDefault(); e.stopPropagation(); auditRuleDialog(v); }, true);
+function auditRuleDialog(p){
+  p=p||{}; const af=String(p.audit_file||''), nm=String(p.check_name||''), as=p.asset||null, src=String(p.source||document.title||'').slice(0,60);
+  if(!nm){ alert('Nothing to decide here — no check name.'); return; }
+  let ov=document.getElementById('arDlg'); if(ov) ov.remove();
+  ov=document.createElement('div'); ov.id='arDlg';
+  ov.style.cssText='position:fixed;inset:0;z-index:10000;background:rgba(5,6,15,.6);display:flex;align-items:flex-start;justify-content:center;overflow:auto;padding:6vh 12px';
+  const hostKey=as?(as.ip||as.hostname||''):'';
+  const hostTxt=as?esc(as.hostname||as.ip||as.uuid)+(as.hostname&&as.ip?' <span class="sub">'+esc(as.ip)+'</span>':''):'';
+  const exp=new Date(Date.now()+90*864e5).toISOString().slice(0,10);
+  const F='padding:7px 9px;border-radius:7px;background:var(--bg-2,var(--panel-2));color:var(--ink);border:1px solid var(--line);font:inherit;font-size:12.5px';
+  ov.innerHTML=`<div class="card" role="dialog" aria-modal="true" aria-label="Accept or change this compliance result" style="width:min(620px,100%);margin:0;padding:16px 18px;border-radius:14px;background:var(--panel,#1b1b2c);color:var(--ink);border:1px solid #6ea8ff;box-shadow:0 18px 50px rgba(0,0,0,.5)">
+    <div class="toolbar" style="margin:0"><div><h2 style="margin:0;font-size:17px">⚖ Accept / Change result</h2>
+      <p class="sub" style="margin:2px 0 0"><b>${esc(nm.slice(0,140))}</b>${af?' · <span class="mono">'+esc(af)+'</span>':''}${as?' on '+hostTxt:''}${src?' · from '+esc(src):''}</p></div>
+      <button class="btn ghost sm" id="arX" style="margin-left:auto" aria-label="Close">✕</button></div>
+    <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(min(260px,100%),1fr));gap:10px;margin-top:10px">
+      <label class="sub" style="display:flex;flex-direction:column;gap:4px">Decision
+        <select id="arAct" style="${F}"><option value="ACCEPT_RESULT">Accept the result → Accepted</option><option value="CHANGE_RESULT">Change the result →</option></select></label>
+      <label class="sub" style="display:flex;flex-direction:column;gap:4px;display:none" id="arResL">New result
+        <select id="arRes" style="${F}"><option>PASSED</option><option>WARNING</option><option>FAILED</option></select></label>
+      <label class="sub" style="display:flex;flex-direction:column;gap:4px">Covers
+        <select id="arScope" style="${F}">${as&&hostKey?'<option value="host">this host only</option>':''}<option value="all">every host running this check${p.failed?' ('+Number(p.failed).toLocaleString()+' failing)':''}</option></select></label>
+      <label class="sub" style="display:flex;flex-direction:column;gap:4px">Expires
+        <input id="arExpD" type="date" value="${exp}" style="${F}"></label>
+    </div>
+    <label class="sub" style="display:block;margin-top:8px">Justification <span id="arReq">(required to accept a result)</span>
+      <textarea id="arWhy" rows="2" style="${F};width:100%;box-sizing:border-box;margin-top:4px" placeholder="why — e.g. compensating control; exception approved by the CISO until Q2; not applicable to this role"></textarea></label>
+    <div class="toolbar" style="margin-top:10px;gap:6px"><button class="btn run sm" id="arPrev">▶ Preview</button><button class="btn sm" id="arGo" disabled>⚖ Create rule</button></div>
+    <div id="arMsg" class="flash"></div>
+    <div id="arCond" class="sub mono" style="white-space:pre-wrap;font-size:11px;margin-top:4px"></div>
+    <p class="sub" style="margin:8px 0 0;font-size:11.5px">Creates a Tenable host-audit rule through <span class="mono">navi action recast</span> (write gate + Recast gate + your confirm) and records it in the <a href="/web/recast-log.html">Recast log</a>. Compliance pages apply it once navi.db has the rule (<span class="mono">navi config update recast</span>, ↻ Sync rules in Recast &amp; Accept).</p>
+  </div>`;
+  document.body.appendChild(ov);
+  const $=id=>ov.querySelector('#'+id); let PV=null;
+  const close=()=>{ ov.remove(); document.removeEventListener('keydown',esck); };
+  const esck=e=>{ if(e.key==='Escape') close(); }; document.addEventListener('keydown',esck);
+  ov.addEventListener('click',e=>{ if(e.target===ov) close(); }); $('arX').onclick=close;
+  const draft=()=>{ const a=$('arAct').value, t={audit_name:nm};
+    if(af) t.audit_file=af;
+    if($('arScope').value==='host'&&hostKey) t.hosts=[hostKey];
+    return {resource_type:'HOST_AUDIT', action:a, compliance_result:a==='CHANGE_RESULT'?$('arRes').value:null,
+      expires_at:$('arExpD').value||null, comment:$('arWhy').value.trim(), target:t,
+      origin:(src||'a compliance check')+' · compliance', description:'Created by navi Ensemble · '+(src||'compliance')}; };
+  const dirty=()=>{ PV=null; $('arGo').disabled=true; const a=$('arAct').value;
+    $('arResL').style.display=a==='CHANGE_RESULT'?'flex':'none'; $('arReq').style.display=a==='ACCEPT_RESULT'?'':'none'; };
+  ['arAct','arRes','arScope','arExpD','arWhy'].forEach(id=>$(id).addEventListener('input',dirty)); dirty();
+  $('arPrev').onclick=async()=>{
+    if($('arAct').value==='ACCEPT_RESULT'&&!$('arWhy').value.trim()){ flash($('arMsg'),'Add a justification — every accepted result needs a reason.','warn'); $('arWhy').focus(); return; }
+    flash($('arMsg'),'<span class="spin"></span> resolving against navi.db…','run');
+    let o; try{ o=await jpost('/api/recast/preview',{draft:draft()}); }catch(e){ o={ok:false,error:e.message}; }
+    if(!o||!o.ok){ flash($('arMsg'),'✗ '+esc((o&&(o.error||o.message))||'failed'),'crit'); return; }
+    PV=o; $('arCond').textContent=(o.conditions||[]).join('\n');
+    if((o.problems||[]).length){ flash($('arMsg'),'✗ '+o.problems.map(esc).join('<br>'),'crit'); $('arGo').disabled=true; return; }
+    const im=o.impact||{}, N=n=>Number(n||0).toLocaleString();
+    flash($('arMsg'),(im.ok?'Covers <b>'+N(im.findings)+'</b> audit result(s) on <b>'+N(im.assets)+'</b> asset(s) in navi.db — <b>'+N(im.failed)+'</b> failing today.':esc(im.reason||''))+' Review, then ⚖ Create rule.','ok');
+    $('arGo').disabled=false; };
+  $('arGo').onclick=async()=>{ if(!PV) return; const s=PV.spec||{}, im=PV.impact||{}, d=draft();
+    let writes=true, why=''; try{ const h=await jget('/api/health'); writes=h.recast_enabled!=null?!!h.recast_enabled:!!h.writes_enabled; why=h.recast_gate_reason||h.write_gate_reason||''; }catch(_){}
+    if(!confirm('Create this '+(s.action==='CHANGE_RESULT'?'Change result → '+s.compliance_result:'Accept result')+' rule in Tenable VM?\n\n'+s.rule_name
+      +'\nExpires: '+(s.expires_at||'never')+(s.comment?'\nJustification: '+s.comment:'')
+      +(im.ok?'\n\nCovers '+im.findings+' audit result(s) on '+im.assets+' asset(s) in navi.db ('+im.failed+' failing).':'')+'\n\n'+(PV.conditions||[]).join('\n')
+      +(writes?'':'\n\nRecast / Accept is gated on this server'+(why?' ('+why+')':'')+' — nothing will be sent (the attempt is still recorded in the Recast log).'))) return;
+    $('arGo').disabled=true; flash($('arMsg'),'<span class="spin"></span> sending to navi…','run');
+    let o; try{ o=await jpost('/api/recast/apply',{draft:d,confirm:true}); }catch(e){ o={ok:false,error:e.message}; }
+    if(o&&o.ok){ flash($('arMsg'),'✓ Rule created'+(o.rule_id?' (<span class="mono">'+esc(o.rule_id)+'</span>)':'')+' — in the <a href="/web/recast-log.html">Recast log</a> and <a href="/agents/recast/page.html">Recast &amp; Accept</a>. Compliance pages apply it after the next rules sync.','ok'); }
+    else { $('arGo').disabled=false; flash($('arMsg'),'✗ '+esc((o&&(o.message||o.error))||'failed')+' — recorded in the <a href="/web/recast-log.html">Recast log</a>.','crit'); } };
+  setTimeout(()=>{ try{ $('arAct').focus(); }catch(_){} },30);
+}
 
 /* Uniform "second option" across the Ensemble: an agent calls registerFindings(payload) after
    it runs/tags, and a floating "📧 Email findings → Notify & Report" button appears bottom-right.

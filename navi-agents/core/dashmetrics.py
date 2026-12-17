@@ -65,6 +65,12 @@ DEFS = {
         "doc": "One row per asset: host, ip, OS family, device type (Device Type tag → Asset Inventory "
                "'Device Type: …' → Nessus plugin 54615 → 'Unclassified'), ACR, crown jewel flag, whether it "
                "has any Owner tag."},
+    "effective_compliance": {
+        "label": "Compliance result",
+        "doc": "A compliance row's result after Tenable's Accept result / Change result rules (Recast & Accept, "
+               "read from navi.db's recast table): an accepted failure or warning reads 'ACCEPTED' and leaves "
+               "every pass / fail / warning count; a changed result reads its new value. No active rules = the "
+               "scanned result."},
     "tag_scope": {
         "label": "Tag scope",
         "doc": "OR within a tag category, AND across categories, NOT for exclusions — matched exactly on "
@@ -402,6 +408,20 @@ def expand(sql, scope=None, path=None):
     if "$__" in out:
         raise ValueError("a $__macro( ) is malformed — see the macro list")
     disp = out
+    # compliance results classified with upper(status) follow Tenable's Accept result / Change result
+    # rules, like every compliance page (build 543); the shown SQL keeps the plain upper(status)
+    if re.search(r"\bcompliance\b", out, re.I) and re.search(r"upper\(\s*(\w+\.)?status\s*\)", out, re.I):
+        try:
+            from core import compliance as _comp
+            eff = _comp.effective(out, path)
+            if eff != out:
+                out = eff
+                use("effective_compliance")
+                info["notes"].append("Compliance results follow the active Accept result / Change result rules "
+                                     "(Recast & Accept): an accepted failure is not counted as failed.")
+        except Exception as _e:
+            from core.errors import swallowed
+            swallowed(_e)
     for tok, (full, short) in folded.items():
         out = out.replace(tok, full)
         disp = disp.replace(tok, short)

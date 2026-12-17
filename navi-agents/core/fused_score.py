@@ -192,8 +192,9 @@ def _build_query(db_path, only=None):
         cols += ["0 path", "0 ident", "0 ai", "0 iot", "0 mitre", "0 eoltag", "0 certfail", "NULL ov"]
 
     if _has("compliance", db_path):
-        ctes.append("c AS (SELECT asset_uuid u, SUM(CASE WHEN upper(status) LIKE 'FAIL%' THEN 1 ELSE 0 END) cfail "
-                    "FROM compliance" + wh() + " GROUP BY asset_uuid)")
+        from core import compliance as _comp      # effective results: accepted failures don't count
+        ctes.append(_comp.effective("c AS (SELECT asset_uuid u, SUM(CASE WHEN upper(status) LIKE 'FAIL%' THEN 1 ELSE 0 END) cfail "
+                                    "FROM compliance" + wh() + " GROUP BY asset_uuid)", db_path))
         joins.append("LEFT JOIN c ON c.u=a.uuid")
         cols.append("COALESCE(c.cfail,0) cfail")
     else:

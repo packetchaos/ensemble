@@ -11,7 +11,7 @@
 .det dt{color:var(--mut);font-size:11px;text-transform:uppercase;letter-spacing:.04em;padding-top:2px}
 .det dd{margin:0;word-break:break-word;white-space:pre-wrap}
 .st{display:inline-block;padding:1px 8px;border-radius:100px;font-size:11px;font-weight:700;font-family:var(--mono)}
-.st-failed{background:var(--crit-bg);color:var(--crit)} .st-warning{background:var(--med-bg);color:var(--med)}
+.st-failed{background:var(--crit-bg);color:var(--crit)} .st-warning{background:var(--med-bg);color:var(--med)} .st-accepted{background:var(--panel-2);color:#6ea8ff}
 .st-passed{background:var(--ok-bg);color:var(--ok)} .st-unknown{color:var(--ink-3)}
 .fsel{max-width:240px}</style>
 </head><body data-page-cache="off">
@@ -25,7 +25,7 @@
     <div class="kpi" id="kpi" style="margin-bottom:10px"></div>
     <div class="toolbar">
       <input id="q" placeholder="check name / id, audit file, host, IP or asset uuid…" style="flex:1;min-width:220px;padding:9px;border-radius:8px;border:1px solid var(--line);background:var(--bg-2);color:var(--ink)">
-      <select class="fld" id="status"><option value="">any status</option><option value="failed">Failed</option><option value="warning">Warning</option><option value="passed">Passed</option><option value="unknown">Other / unknown</option></select>
+      <select class="fld" id="status"><option value="">any status</option><option value="failed">Failed</option><option value="warning">Warning</option><option value="passed">Passed</option><option value="accepted">Accepted (rule)</option><option value="unknown">Other / unknown</option></select>
       <select class="fld fsel" id="audit"><option value="">any audit file</option></select>
       <select class="fld fsel" id="fw"><option value="">any framework</option></select>
       <button class="btn run sm" id="go" data-run>▶ Search</button>
@@ -79,13 +79,14 @@ async function go(off){ off=off||0; renderScope();
      kpi(fnum(k.results),'results (filtered)')+kpi(fnum(k.assets),'assets')+kpi(fnum(k.checks),'checks')
     +kpi(k.pass_pct!=null?k.pass_pct+'%':'—','pass rate · pass ÷ (pass + fail)')
     +kpi(fnum(k.failed),'failed',' var(--crit)')+kpi(fnum(k.warning),'warnings',' var(--med)')+kpi(fnum(k.passed),'passed',' var(--ok)')
+    +(k.accepted?kpi(fnum(k.accepted),'accepted by a rule',' #6ea8ff'):'')
     +kpi(fnum(k.failing_assets),'assets failing a check',' var(--crit)');
   document.getElementById('count').textContent=rows.length+' shown';
   document.querySelector('#tbl tbody').innerHTML=rows.length?rows.map((r,i)=>{
     const host=(r.hostname||'').trim(), ip=(r.ip_address||'').trim(), u=(r.asset_uuid||'').trim();
     const lbl=host||ip||(u?u.slice(0,14)+'…':'—');
     const acell=u?`<a class="plink" href="/agents/argos/page.html?target=${encodeURIComponent(u)}" title="${esc((host?host+' · ':'')+(ip?ip+' · ':'')+u)}">${esc(lbl)}</a>`:'<span class="sub">—</span>';
-    return `<tr class="row" data-i="${i}"><td>${acell}</td><td>${st(r.status)}</td>`
+    return `<tr class="row" data-i="${i}"><td>${acell}</td><td>${st(r.status)}${r.scanned_status&&r.scanned_status!==r.status?' <span class="sub" title="what the scan reported — a Recast &amp; Accept rule decided this result">scan: '+esc(r.scanned_status)+'</span>':''}</td>`
       +`<td title="${esc((r.check_id||'')+' · '+(r.check_name||''))}"><a class="plink" data-chk="${i}">${esc(r.check_id||'')}</a> ${esc(r.check_name||'')}</td>`
       +`<td title="${esc(r.audit_file||'')}">${esc(r.audit_file||'')}</td>`
       +`<td title="${esc(r.actual_value||'')}" class="mono" style="font-size:11.5px">${esc(r.actual_value||'—')}</td>`
@@ -118,7 +119,7 @@ document.getElementById('go').onclick=()=>go(0);
 document.getElementById('q').addEventListener('keydown',e=>{if(e.key==='Enter')go(0);});
 ['status','audit','fw'].forEach(id=>document.getElementById(id).onchange=()=>go(0));
 if(P.get('q')) document.getElementById('q').value=P.get('q');
-if(['failed','warning','passed','unknown'].includes(P.get('status')||'')) document.getElementById('status').value=P.get('status');
+if(['failed','warning','passed','accepted','unknown'].includes(P.get('status')||'')) document.getElementById('status').value=P.get('status');
 wireNlBox('compliance');
 mountAgentHeader({id:'ex_compliance',icon:'📋',name:'Compliance Explorer',sub:'Explorer › Compliance · every audit result in navi.db'});
 try{ hMailAuto(); }catch(e){}

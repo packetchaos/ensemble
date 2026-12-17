@@ -60,10 +60,11 @@ def _create(d, agent="recast"):
     logged (Tagging log + Recast log) whatever happens."""
     r = resolve(d)
     cov = None
-    if not r["problems"] and (r["spec"].get("resource_type") or "HOST") == "HOST":
+    if not r["problems"] and (r["spec"].get("resource_type") or "HOST") in ("HOST", "HOST_AUDIT"):
         try:
             from core import recast as rc
-            im = rc.impact(r["spec"]["filter"], budget="run")
+            im = (rc.impact(r["spec"]["filter"], budget="run") if (r["spec"].get("resource_type") or "HOST") == "HOST"
+                  else rc.audit_impact(r["spec"]["filter"], action=r["spec"].get("action"), budget="run"))
             cov = {"findings": im.get("findings"), "assets": im.get("assets")} if im.get("ok") else None
         except Exception:
             cov = None

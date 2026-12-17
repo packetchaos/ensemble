@@ -268,7 +268,8 @@ async function renderBoard(){
   document.getElementById('donutWrap').innerHTML=donutSVG(v.passed,v.failed,v.warning)+
     `<div class="leg"><div><span class="sw" style="background:var(--ok)"></span>Passed <b style="margin-left:auto">${v.passed}</b></div>`+
     `<div><span class="sw" style="background:var(--crit)"></span>Failed <b style="margin-left:auto">${v.failed}</b></div>`+
-    `<div><span class="sw" style="background:var(--high)"></span>Warning <b style="margin-left:auto">${v.warning}</b></div></div>`;
+    `<div><span class="sw" style="background:var(--high)"></span>Warning <b style="margin-left:auto">${v.warning}</b></div>`+
+    (v.accepted?`<div title="Failed or warning results an active Accept result rule covers — decided, so not counted as failed"><span class="sw" style="background:#6ea8ff"></span>Accepted (rule) <b style="margin-left:auto">${v.accepted}</b></div>`:'')+`</div>`;
   // top failing controls
   const tf=(v.top_failing||[]).filter(c=>c.failed>0).slice(0,10);
   const maxF=Math.max(1,...tf.map(c=>c.failed));
@@ -277,7 +278,8 @@ async function renderBoard(){
     return `<div class="ctl" data-check="${esc(c.check_id)}" data-name="${esc(c.check_name)}" data-fa="${esc(c.failed_assets!=null?c.failed_assets:c.failed)}">`+
       `<div class="cbar-l"><span class="cn">${esc(c.check_name)}</span><span class="cc">${esc(ctrls||'—')}</span></div>`+
       `<div class="cbar"><div class="cbar-f" style="width:${w}%"></div><span class="cv">${c.failed} fail</span></div>`+
-      `<div class="cmeta">${c.assets} assets affected · ${c.pass_pct}% pass${c.audit_file?' · '+esc(c.audit_file):''}</div></div>`;
+      `<div class="cmeta">${c.assets} assets affected · ${c.pass_pct}% pass${c.audit_file?' · '+esc(c.audit_file):''}${c.accepted?' · '+c.accepted+' accepted':''} · `+
+      auditRuleLink({audit_file:c.audit_file||'',check_name:c.check_name,check_id:c.check_id,failed:c.failed_assets,source:'Compliance Dashboard'},'⚖ Accept / Change result')+`</div></div>`;
   }).join(''):'<p class="sub">No failing controls — full adherence on this framework. 🎉</p>';
   document.querySelectorAll('#topFail .ctl').forEach(el=>el.onclick=()=>openDrill(el.dataset.check,el.dataset.name,+el.dataset.fa||0));
   document.getElementById('drill').style.display='none';

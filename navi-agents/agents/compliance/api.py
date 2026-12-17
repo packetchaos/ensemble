@@ -79,8 +79,8 @@ def tag(p):
 # A build answers {building:{job_id, started}} — poll /api/jobs/<id>, then ask again.
 import datetime as _dt
 from core import jobq as _jobq, snapcache as _snap
-SNAP_FW = _snap.Snapshots("compliance_fw", version=1, keep=2)
-SNAP_FWV = _snap.Snapshots("compliance_fwv", version=1, keep=24)
+SNAP_FW = _snap.Snapshots("compliance_fw", version=2, keep=2)        # 2 (543): rules applied, accepted counts
+SNAP_FWV = _snap.Snapshots("compliance_fwv", version=2, keep=24)
 
 
 def _cached(store, extra, build, label, p):

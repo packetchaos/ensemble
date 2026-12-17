@@ -18,9 +18,81 @@ import heapq
 import re
 import threading
 
-from core import db
+from core import db as _rawdb
 
-STATUSES = ("passed", "failed", "warning", "unknown")
+
+# --------------------------------------------------------------------------- #
+#  Effective results (build 543). Tenable's Accept result / Change result rules (Recast &
+#  Accept, HOST_AUDIT) decide host-audit results; core.recast.audit_rules() compiles the active
+#  ones into one SQL expression for a row's EFFECTIVE result. Every query in this module classifies
+#  results with upper(status), so the module's `db` below rewrites upper(status) / upper(x.status)
+#  into that expression on the way to SQLite: an accepted failure reads 'ACCEPTED' (out of every
+#  pass / fail / warning count, counted on its own), a changed result reads its new value. With no
+#  active compliance rules the SQL is untouched. Other modules call effective(sql) on their own SQL.
+#  Never put status_expr() into SQL that goes through `db` here (it would be rewritten twice).
+# --------------------------------------------------------------------------- #
+_UP_STATUS = re.compile(r"upper\(\s*(?:(\w+)\.)?status\s*\)", re.I)
+
+
+def _audit_rules(path=None):
+    try:
+        from core import recast
+        return recast.audit_rules(path)
+    except Exception as _e:
+        _swallowed(_e)
+        return None
+
+
+def effective(sql, path=None):
+    """`sql` with every upper(status) / upper(alias.status) replaced by the row's effective result
+    under the active compliance rules; unchanged when there are none."""
+    if not sql or "status" not in sql:
+        return sql
+    ar = _audit_rules(path)
+    if not ar:
+        return sql
+    return _UP_STATUS.sub(lambda m: ar.status_sql(m.group(1) or ""), sql)
+
+
+def status_expr(path=None, alias=""):
+    """The effective-result SQL expression itself (for SQL that is NOT run through effective())."""
+    ar = _audit_rules(path)
+    a = (alias + ".") if alias else ""
+    return ar.status_sql(alias) if ar else f"upper({a}status)"
+
+
+def decided_by_expr(path=None, alias=""):
+    """SQL for the rule_id that decided a row (NULL when none)."""
+    ar = _audit_rules(path)
+    return ar.rule_sql(alias) if ar else "NULL"
+
+
+class _EffectiveDB:
+    """core.db, with effective() applied to the SQL of query / iter / iter_chunks / scalar."""
+
+    def __getattr__(self, name):
+        return getattr(_rawdb, name)
+
+    @staticmethod
+    def _path(args, kw):
+        return kw.get("path") if "path" in kw else (args[0] if args else None)
+
+    def query(self, sql, *args, **kw):
+        return _rawdb.query(effective(sql, self._path(args[1:], kw)), *args, **kw)
+
+    def iter(self, sql, *args, **kw):
+        return _rawdb.iter(effective(sql, self._path(args[1:], kw)), *args, **kw)
+
+    def iter_chunks(self, sql, *args, **kw):
+        return _rawdb.iter_chunks(effective(sql, self._path(args[1:], kw)), *args, **kw)
+
+    def scalar(self, sql, *args, **kw):
+        return _rawdb.scalar(effective(sql, self._path(args[1:], kw)), *args, **kw)
+
+
+db = _EffectiveDB()
+
+STATUSES = ("passed", "failed", "warning", "accepted", "unknown")
 TAG_OWNER_CATEGORY = "Audit Owner"
 TAG_LINK_CATEGORY = "Audit-Vuln Link"
 
@@ -38,6 +110,8 @@ def _norm_status(s):
         return "failed"
     if s.startswith("warn"):
         return "warning"
+    if s.startswith("accept"):
+        return "accepted"
     return "unknown"
 
 
@@ -187,7 +261,7 @@ def overview(path=None, scope=None):
     frag, sargs = _scope_sql(scope)
     if frag:
         return _overview_scoped(path, frag, sargs)
-    srows = db.query("SELECT status, COUNT(*) AS n FROM compliance GROUP BY status", path=path)
+    srows = db.query("SELECT upper(status) AS status, COUNT(*) AS n FROM compliance GROUP BY 1", path=path)
     by_status = {s: 0 for s in STATUSES}
     for r in srows:
         by_status[_norm_status(r["status"])] += int(r["n"] or 0)
@@ -263,7 +337,7 @@ def _overview_scoped(path, frag, sargs):
         return {"available": False, "scoped_empty": True,
                 "reason": "none of the assets carrying this tag have compliance results in navi.db"}
     checks = int(db.scalar("SELECT count(DISTINCT check_id) FROM compliance" + w, sargs, path=path) or 0)
-    srows = db.query("SELECT status, COUNT(*) AS n FROM compliance" + w + " GROUP BY status", sargs, path=path)
+    srows = db.query("SELECT upper(status) AS status, COUNT(*) AS n FROM compliance" + w + " GROUP BY 1", sargs, path=path)
     by_status = {s: 0 for s in STATUSES}
     for r in srows:
         by_status[_norm_status(r["status"])] += int(r["n"] or 0)
@@ -660,18 +734,27 @@ def asset_detail(path=None, asset_uuid=None, focus_check=None):
             "reference": _pick("reference"), "see_also": _pick("see_also"),
             "solution": _pick("solution"), "actual": _pick("actual_value", "actual"),
             "expected": _pick("expected_value", "expected"), "info": _pick("check_info", "info")}
-    sel = ", ".join("%s AS %s" % (v, k) for k, v in fmap.items() if v) or "check_id AS check_id"
-    scol = fmap["status"] or "status"
-    order = (" ORDER BY CASE WHEN upper(" + scol + ") LIKE 'FAIL%' THEN 0"
-             " WHEN upper(" + scol + ") LIKE 'WARN%' THEN 1"
-             " WHEN upper(" + scol + ") LIKE 'PASS%' THEN 2 ELSE 3 END")
-    rows = db.query("SELECT " + sel + " FROM compliance WHERE asset_uuid=?" + order, (asset_uuid,), path=path)
+    # the EFFECTIVE result (Accept result / Change result rules applied) + the scanned result + the
+    # rule that decided it. Built explicitly and run on the raw db (no second rewrite).
+    eff = status_expr(path) if fmap["status"] else "NULL"
+    fmap["status"] = None
+    sel = ", ".join(["%s AS %s" % (v, k) for k, v in fmap.items() if v] +
+                    [eff + " AS status", ("upper(status)" if "status" in cc else "NULL") + " AS status_scanned",
+                     decided_by_expr(path) + " AS decided_by"])
+    order = (" ORDER BY CASE WHEN status LIKE 'FAIL%' THEN 0 WHEN status LIKE 'WARN%' THEN 1"
+             " WHEN status LIKE 'ACCEPT%' THEN 2 WHEN status LIKE 'PASS%' THEN 3 ELSE 4 END")
+    rows = _rawdb.query("SELECT * FROM (SELECT " + sel + " FROM compliance WHERE asset_uuid=?)" + order,
+                        (asset_uuid,), path=path)
+    names = (_audit_rules(path).names() if _audit_rules(path) else {})
     checks, by_status = [], {s: 0 for s in STATUSES}
     for r in rows:
         s = _norm_status(r.get("status"))
         by_status[s] = by_status.get(s, 0) + 1
+        rid = r.get("decided_by")
         checks.append({"check_id": r.get("check_id"), "check_name": r.get("check_name") or "",
                        "audit_file": r.get("audit_file") or "", "status": s,
+                       "scanned": _norm_status(r.get("status_scanned")),
+                       "decided_by": ({"rule_id": rid, "rule_name": names.get(rid, rid)} if rid else None),
                        "frameworks": parse_reference(r.get("reference")),
                        "see_also": r.get("see_also") or "", "solution": (r.get("solution") or "").strip(),
                        "actual": (r.get("actual") or "").strip(),
@@ -802,11 +885,13 @@ def _controls(path=None):
             f"SELECT {af} af, {cid} cid, check_name nm, "
             f"SUM(CASE WHEN {_FAILED} THEN 1 ELSE 0 END) f, SUM(CASE WHEN upper(status) LIKE 'PASS%' THEN 1 ELSE 0 END) p, "
             f"SUM(CASE WHEN upper(status) LIKE 'WARN%' THEN 1 ELSE 0 END) w, COUNT(*) n, "
+            f"SUM(CASE WHEN upper(status) LIKE 'ACCEPT%' THEN 1 ELSE 0 END) ac, "
             f"COUNT(DISTINCT asset_uuid) a, COUNT(DISTINCT CASE WHEN {_FAILED} THEN asset_uuid END) fa "
             f"FROM compliance GROUP BY {af}, {cid}, check_name", path=path):
         k = (r.get("af"), r.get("cid"), r.get("nm"))
         ctl[k] = {"audit_file": k[0] or "", "check_id": k[1], "check_name": k[2] or k[1], "refs": [],
                   "passed": int(r.get("p") or 0), "failed": int(r.get("f") or 0), "warning": int(r.get("w") or 0),
+                  "accepted": int(r.get("ac") or 0),
                   "total": int(r.get("n") or 0), "assets": int(r.get("a") or 0), "failed_assets": int(r.get("fa") or 0)}
     if "reference" in _cc:
         for a, c, n, x in control_profiles(path, {"ref": "reference"}):
@@ -903,7 +988,7 @@ def frameworks_list(path=None):
             if not f:
                 continue
             x = fw.setdefault(f, {"framework": f, "results": 0, "passed": 0, "failed": 0, "warning": 0,
-                                  "controls": set(), "keys": set()})
+                                  "accepted": 0, "controls": set(), "keys": set()})
             if ref.get("control"):
                 x["controls"].add(ref["control"])
             if f in seen:                       # a row counts once per framework, as before
@@ -914,11 +999,12 @@ def frameworks_list(path=None):
             x["passed"] += e["passed"]
             x["failed"] += e["failed"]
             x["warning"] += e["warning"]
+            x["accepted"] += e["accepted"]
     out = []
     for f, x in fw.items():
         pf = x["passed"] + x["failed"]
         out.append({"framework": f, "results": x["results"], "passed": x["passed"],
-                    "failed": x["failed"], "warning": x["warning"], "controls": len(x["controls"]),
+                    "failed": x["failed"], "warning": x["warning"], "accepted": x["accepted"], "controls": len(x["controls"]),
                     "assets": len(_assets_for(path, x["keys"])),
                     "pass_pct": round(100.0 * x["passed"] / pf, 1) if pf else None})
     out.sort(key=lambda x: (-x["failed"], -x["results"], x["framework"]))
@@ -937,7 +1023,7 @@ def framework_view(framework, path=None):
         return {"available": False, "reason": "no compliance data in navi.db"}
     ctl = _controls(path)
     mine = _fw_controls(ctl, framework)
-    by_status = {"passed": 0, "failed": 0, "warning": 0}
+    by_status = {"passed": 0, "failed": 0, "warning": 0, "accepted": 0}
     audit = {}
     clist = []
     for k, cs in mine.items():
@@ -949,7 +1035,7 @@ def framework_view(framework, path=None):
             aa[s] += e[s]
         pf = e["passed"] + e["failed"]
         clist.append({"key": k, "check_id": e["check_id"], "check_name": e["check_name"], "controls": sorted(set(cs))[:8],
-                      "passed": e["passed"], "failed": e["failed"], "warning": e["warning"],
+                      "passed": e["passed"], "failed": e["failed"], "warning": e["warning"], "accepted": e["accepted"],
                       "assets": e["assets"], "failed_assets": e["failed_assets"],
                       "audit_file": e["audit_file"], "solution": "",
                       "pass_pct": round(100.0 * e["passed"] / pf, 1) if pf else None})
@@ -986,6 +1072,7 @@ def framework_view(framework, path=None):
     pf = by_status["passed"] + by_status["failed"]
     return {"available": True, "framework": framework, "results": total, "by_status": by_status,
             "passed": by_status["passed"], "failed": by_status["failed"], "warning": by_status["warning"],
+            "accepted": by_status["accepted"],
             "pass_pct": round(100.0 * by_status["passed"] / pf, 1) if pf else None,
             "controls": len(clist), "failing_controls": sum(1 for c in clist if c["failed"] > 0),
             "assets": len(per_asset), "top_failing": clist[:40], "assets_rows": assets,
@@ -1042,7 +1129,7 @@ def _correlate_aggregate(path=None, audit_file=None):
         where += " AND audit_file=?"
         params.append(audit_file)
     try:
-        checks = db.query("SELECT asset_uuid, check_name, status, solution FROM compliance WHERE "
+        checks = db.query("SELECT asset_uuid, check_name, upper(status) AS status, solution FROM compliance WHERE "
                           + where, tuple(params), path=path)
     except Exception:
         checks = []

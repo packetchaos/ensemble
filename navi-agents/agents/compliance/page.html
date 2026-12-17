@@ -11,7 +11,7 @@
 .barrow .bv{font-family:var(--mono);font-size:11.5px;color:var(--ink-3);text-align:right}
 .seclbl{font-family:var(--mono);font-size:10.5px;letter-spacing:.14em;text-transform:uppercase;color:var(--ink-3);margin:0 0 8px}
 .st{display:inline-block;padding:1px 8px;border-radius:100px;font-size:10.5px;font-weight:700;font-family:var(--mono);text-transform:uppercase}
-.st-passed{background:var(--panel-2);color:var(--ok)}.st-failed{background:var(--crit-bg);color:var(--crit)}.st-warning{background:var(--med-bg);color:var(--med)}.st-unknown{background:var(--panel-2);color:var(--ink-3)}
+.st-passed{background:var(--panel-2);color:var(--ok)}.st-failed{background:var(--crit-bg);color:var(--crit)}.st-warning{background:var(--med-bg);color:var(--med)}.st-accepted{background:var(--panel-2);color:#6ea8ff}.st-unknown{background:var(--panel-2);color:var(--ink-3)}
 .applink{color:var(--accent);text-decoration:none;font-weight:600}.applink:hover{text-decoration:underline}
 .fwchip{font-size:11.5px;background:var(--panel-2);border:1px solid var(--line);border-radius:100px;padding:3px 10px;color:var(--ink-2)}.fwchip b{color:var(--ink);font-family:var(--mono);margin-left:5px}
 .setupcard{text-align:center;padding:26px 18px}.setupcard .big{font-size:15px;font-weight:700;margin-bottom:6px}
@@ -52,7 +52,7 @@ let OV=null, WRITES=null;
 /* build 489 tag filter: wording for the population this page covers */
 const POP=()=>tagScope()?'the assets tagged '+tagScopeLabel():'the estate';
 const OFTAG=()=>tagScope()?' of this tag':'';
-const STAT=[['passed','Passed','var(--ok)'],['failed','Failed','var(--crit)'],['warning','Warning','var(--med)'],['unknown','Unknown','var(--ink-3)']];
+const STAT=[['passed','Passed','var(--ok)'],['failed','Failed','var(--crit)'],['warning','Warning','var(--med)'],['accepted','Accepted (rule)','#6ea8ff'],['unknown','Unknown','var(--ink-3)']];
 const fnum=n=>(n==null?'—':Number(n).toLocaleString());
 function bar(label,val,max,color,right){ const w=Math.max(2,Math.round((val/(max||1))*100));
   return `<div class="barrow"><div class="bl" title="${esc(label)}">${esc(label)}</div><div class="track"><div class="bar" style="width:${w}%;background:${color}"></div></div><div class="bv">${right!=null?right:fnum(val)}</div></div>`; }
@@ -109,7 +109,8 @@ function render(){
      bar:[{label:'Passed',value:OV.passed||0,color:'ok'},{label:'Failed',value:OV.failed||0,color:'crit'},{label:'Warning',value:OV.warning||0,color:'med'}], legend:false,
      chips:[mk(fnum(OV.failed),'failed results',{f:'st:failed',n:nFail,c:'crit'}),
             mk(fnum(OV.warning),'warning results',{f:'st:warning',n:nWarn,c:'med'}),
-            mk(fnum(OV.passed),'passed results',{j:'secStatus',c:'ok',u:'by status ↓'})]},
+            mk(fnum(OV.passed),'passed results',{j:'secStatus',c:'ok',u:'by status ↓'}),
+            ...((bs.accepted||0)?[mk(fnum(bs.accepted),'accepted by a rule',{j:'secStatus',c:'info',u:'decided in Recast & Accept — not counted as failed',t:'Failed or warning results an active Accept result rule covers'})]:[])]},
     {title:'Benchmarks', hero:mk(fnum(OV.failed_controls),'failing controls',{j:'secCtrl',c:'crit',u:'failing controls ↓'}),
      chips:[mk(fnum(OV.checks),'controls',{j:'secCtrl',u:'failing controls ↓'}),
             mk(fnum((OV.frameworks||[]).length),'frameworks hit',{j:'secFw',u:'framework exposure ↓'}),
@@ -128,9 +129,10 @@ function render(){
   h+='<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(340px,1fr));gap:16px">';
   const tf=OV.top_failing||[];
   h+='<section class="card" id="secCtrl" data-nav="Failing controls" data-nav-icon="❌" style="margin:0"><h2 style="margin:0 0 2px;font-size:17px">❌ Controls failing the most assets'+esc(OFTAG())+'</h2><p class="seclbl">top failing audit checks'+esc(OFTAG())+' · click one for the assets failing it'+(SC?' (Deep-Dive: whole estate)':'')+'</p>'
-    +(tf.length?'<div style="overflow-x:auto"><table class="nocsv"><thead><tr><th>Control</th><th>Failed</th><th>Pass</th><th>Warn</th></tr></thead><tbody>'
+    +(tf.length?'<div style="overflow-x:auto"><table class="nocsv"><thead><tr><th>Control</th><th>Failed</th><th>Pass</th><th>Warn</th><th title="Accept or change the result of this control with a Tenable rule">⚖</th></tr></thead><tbody>'
       +tf.slice(0,15).map(c=>`<tr><td class="ctrlname" title="${esc(c.check_name)}"><a class="applink" href="${esc(deepFor('check:'+c.check_id))}" title="Open the assets failing this control in the Deep-Dive">${esc(ctrlShort(c.check_name))}</a></td>`
-        +`<td class="mono" style="color:var(--crit);font-weight:700">${fnum(c.failed)}</td><td class="mono">${fnum(c.passed)}</td><td class="mono">${fnum(c.warning)}</td></tr>`).join('')
+        +`<td class="mono" style="color:var(--crit);font-weight:700">${fnum(c.failed)}</td><td class="mono">${fnum(c.passed)}</td><td class="mono">${fnum(c.warning)}</td>`
+        +`<td>${auditRuleLink({audit_file:c.audit_file||'',check_name:c.check_name,check_id:c.check_id,failed:c.failed_assets!=null?c.failed_assets:c.failed,source:'Compliance Overview'},'⚖')}</td></tr>`).join('')
       +'</tbody></table></div>':'<p class="sub">No failing controls.</p>')+'</section>';
   const fw=OV.frameworks||[]; const fmax=Math.max(1,...fw.map(f=>f.failed||0));
   h+='<section class="card" id="secFw" data-email-visual="Framework exposure" data-nav="Frameworks" data-nav-icon="🏛" style="margin:0"><h2 style="margin:0 0 2px;font-size:17px">🏛 Framework exposure'+esc(OFTAG())+'</h2><p class="seclbl">failed control-instances per framework'+esc(OFTAG())+' · click for the failing assets · ↗ for its dashboard'+(SC?' (both: whole estate)':'')+'</p>'
