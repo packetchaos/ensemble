@@ -248,6 +248,15 @@ window.BRAND = {
    "hero": false,
    "img": "/static/icons/compliance.png"
   },
+  "config_priority": {
+   "name": "Configuration Priority",
+   "codename": "",
+   "mission": "Compliance",
+   "icon": "📐",
+   "kind": "specialist",
+   "hero": false,
+   "img": "/static/icons/config_priority.png"
+  },
   "compliance_asset": {
    "name": "Compliance Drill-down",
    "codename": "",

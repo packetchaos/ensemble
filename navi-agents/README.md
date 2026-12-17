@@ -48,7 +48,7 @@ run and starts the zero-dependency stdlib server — the reference server, whate
 (build 529). `python3 run.py fastapi` / `flask` remain opt-in alternatives behind the same
 security policy.
 
-The header shows the version, e.g. **v2.45.538** — `MAJOR.<specialists>.<build>`, where the middle
+The header shows the version, e.g. **v2.46.540** — `MAJOR.<specialists>.<build>`, where the middle
 number is the count of specialists the server discovered (`core/version.py`).
 
 **Point at your real tenant** (live data + tagging):
@@ -280,6 +280,7 @@ from `tools/hound_pages/<id>.json` (the same text feeds the intro panel under ea
 | Specialist | id | What it does |
 |---|---|---|
 | **Compliance Overview** | `compliance` | Consolidated audit compliance — pass/fail/warn, top failing controls, framework rollup, per-asset scorecards; assign an Audit Owner |
+| **Configuration Priority** | `config_priority` | A VPR-style 0–10 Configuration Priority Rating for every failed audit check: severity (STIG CAT / control class), ATT&CK threat (baseline + CISA KEV + open KEV in navi.db), exposure and criticality; fix leverage per control, risk-weighted benchmark pass rate, `Config Priority : <band>` tags; feeds Exposure Score's compliance factor |
 | **Compliance Drill-down** | `compliance_asset` | One asset *or* one audit file in full — checks (actual vs expected), framework maps, and inferred audit↔vuln links |
 | **Audit Authoring** | `custom_audit` | Author a Tenable `.audit` from plain English or a guided builder; upload & edit existing files; validate; auto-map framework refs |
 

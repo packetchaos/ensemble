@@ -9,6 +9,8 @@ panel, Meet). Page headers reference `/static/icons/<id>.png` directly, and the 
 moved) with the yellow check badge (risk accepted), in the same tile, border, glow and lavender → purple
 gradient.
 
+`config_priority.png` (Configuration Priority, build 540) was drawn to match the sheet: a ranked fix-first list (check boxes, bars of falling length, the top one checked) with Recast's yellow badge carrying an up arrow (priority), on the Compliance tile.
+
 Specialists without a tile (the Explorer tabs, Tools and Logs, MCP Routing Reference) keep their emoji.
 "Run the Ensemble" keeps the navi Ensemble mark (`/static/brand-mark.png`).
 

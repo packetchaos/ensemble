@@ -1,0 +1,26 @@
+{
+  "id": "config_priority",
+  "name": "Configuration Priority",
+  "icon": "📐",
+  "order": 18,
+  "category": "Risk",
+  "codename": "",
+  "summary": "Configuration Priority — a VPR-style 0–10 Configuration Priority Rating (CPR) for every failed audit check × asset: inherent severity (DISA STIG CAT, else the control's class, in the spirit of NIST IR 7502 CCSS), threat (the ATT&CK techniques the failure enables, weighted by baseline prevalence, CISA KEV CVEs mapped to each technique via CTID, and open KEV findings in navi.db), asset exposure (attack path, internet tag, open KEV / critical) and business criticality (crown jewel / ACR). Fix leverage per control, worst-first findings and assets, flat vs risk-weighted pass rate per benchmark, an ATT&CK technique table, and gated Config Priority : <band> tags. Cached on disk per navi.db and built in the background; feeds Exposure Score's compliance factor.",
+  "needs_backend": true,
+  "page": "page.html",
+  "actions": [
+    "snapshot",
+    "load",
+    "run",
+    "tag"
+  ],
+  "tag_scope": {
+    "actions": [
+      "snapshot",
+      "tag"
+    ],
+    "ignore": []
+  },
+  "hero": false,
+  "mission": "Compliance"
+}

@@ -47,7 +47,8 @@ CONTRACT_DIR = os.environ.get("CONTRACT_DIR", os.path.join(HERE, "contracts"))
 TAGGERS = ["iot_squad", "customapp", "exproute", "eol", "software", "ai", "identity",
            "mitre", "scan_eval", "certificate",
            "cisakev", "postquantum", "agentgroup",
-           "classify", "attackpath", "was", "fused_score", "compliance", "asset_ownership"]
+           "classify", "attackpath", "was", "fused_score", "compliance", "config_priority",
+           "asset_ownership"]
 
 # Human labels + one-line descriptions for the Covenant page's per-agent policy list.
 AGENT_INFO = {
@@ -68,6 +69,7 @@ AGENT_INFO = {
     "attackpath": ("Attack Paths (Fenrir)", "Attack Path : Entry Point (entries that reach a crown jewel) and Attack Path : Target."),
     "was": ("Web apps (Arachne)", "WAS OWASP / WAS Severity / WAS Technology cohorts on each web app's Tenable asset."),
     "fused_score": ("Exposure Score", "Priority : P1 on every asset scoring ≥ 80 (or the worst 10 when none does)."),
+    "config_priority": ("Configuration Priority", "Config Priority : Critical on every asset whose worst failed audit check rates ≥ 9 (CPR)."),
     "compliance": ("Compliance owner (Compliance Overview)", "Audit Owner : <owner> on assets FAILING each control. Needs an owner name below."),
     "asset_ownership": ("Asset Ownership", "Business Owner / Asset Owner from a plain-English instruction in the policy box, e.g. \"assign Jane Smith to production\"."),
 }
@@ -919,6 +921,23 @@ def _ad_compliance(cfg):
     return out
 
 
+def _ad_config_priority(cfg):
+    """Configuration Priority: Config Priority : Critical on the assets whose WORST failed audit
+    check rates ≥ 9 — the page's own tag. Read from the saved per-asset map for the current
+    navi.db; when there isn't one, the whole-estate rollup runs here (and saves the map)."""
+    from core import config_priority as _cp, snapcache
+    uu = _cp.select_uuids("Critical")
+    if uu is None:
+        sig, scores = snapcache.db_signature(), {}
+        res = _cp.overview(scores=scores)
+        if not res.get("ok"):
+            return []
+        _cp.save_score_map(scores, sig, snapcache._iso(time.time()))
+        uu = sorted(u for u, sc in scores.items() if float(sc) >= 9.0)
+    return _items("Config Priority : Critical (CPR ≥ 9)", len(uu),
+                  _uuid_specs(_cp.TAG_CATEGORY, "Critical", uu))
+
+
 def _ad_asset_ownership(cfg):
     """Terminus: each line of the policy box is one plain-English owner instruction, run
     through the agent's own plan(). Business layer → Business Owner : <owner>; asset layer →
@@ -961,6 +980,7 @@ _ADAPTERS = {
     "cisakev": _ad_cisakev, "postquantum": _ad_postquantum, "agentgroup": _ad_agentgroup,
     "classify": _ad_classify, "attackpath": _ad_attackpath, "was": _ad_was,
     "fused_score": _ad_fused_score, "compliance": _ad_compliance,
+    "config_priority": _ad_config_priority,
     "asset_ownership": _ad_asset_ownership,
 }
 

@@ -52,6 +52,7 @@ ROSTER = {
     "was":              ("Web App Report", "Arachne", "Web Apps", "🕸️", "hero"),
     "was_asset":        ("Web App Dossier", "", "Web Apps", "🔬", "instrument"),
     "compliance":       ("Compliance Overview", "", "Compliance", "⚖️", "specialist"),
+    "config_priority":  ("Configuration Priority", "", "Compliance", "📐", "specialist"),
     "compliance_asset": ("Compliance Drill-down", "", "Compliance", "🔍", "instrument"),
     "custom_audit":     ("Audit Authoring", "", "Compliance", "📜", "specialist"),
     "contract":         ("Automation Station", "", "Platform", "📜", "instrument"),
@@ -90,7 +91,9 @@ ICON_IMG = {i: "/static/icons/%s.png" % i for i in (
     # build 514
     "scan_confirm",
     # build 534
-    "recast")}
+    "recast",
+    # build 540
+    "config_priority")}
 KIND_ORDER = {"hero": 0, "specialist": 1, "instrument": 2, "explorer": 3}
 
 

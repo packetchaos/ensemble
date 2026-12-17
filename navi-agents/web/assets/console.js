@@ -1267,6 +1267,14 @@ const AGENT_INTRO = {
    "<b>Estate-wide links<\/b> — the audit-to-vulnerability correlations across every asset, not just one.",
    "<b>Opened from Compliance Overview<\/b> — a Compliance Overview card (failed, a control, a framework, an audit file, under 50% pass) narrows the asset list and opens its worst asset.",
    "<b>Audit-Vuln Link tags<\/b> — tag the asset with a correlated topic you choose, so the joint fix can be routed."]},
+ config_priority:{does:"Configuration Priority gives every failed audit check on every asset a Configuration Priority Rating from 0 to 10, like VPR for vulnerabilities. The rating adds up four visible parts: how bad the setting is (STIG severity or the control's class), whether the ATT&amp;CK technique it enables is being exploited (baseline prevalence, CISA KEV CVEs mapped to it, and open KEV findings in navi.db), how exposed the asset is, and how much it matters (crown jewel / ACR). It ranks the controls to fix first and tags each asset by its worst rating.",caps:[
+   "<b>A rating per failed check<\/b> — inherent (≤ 4.5) + threat (≤ 2.5) + exposure (≤ 1.5) + business (≤ 1.5) = 0–10, with VPR's bands: Critical ≥ 9, High ≥ 7, Medium ≥ 4.",
+   "<b>Threat that moves<\/b> — each control maps to ATT&amp;CK techniques (the audit's ATTACK references, else its class); each technique is weighted by baseline prevalence, CISA KEV CVEs mapped to it (CTID) and open KEV findings in navi.db.",
+   "<b>Fix leverage<\/b> — controls ranked by the sum of ratings over every asset they fail — one fix, the most risk removed.",
+   "<b>Risk-weighted benchmarks<\/b> — an XCCDF-style pass rate weighted by each control's rating, next to the flat pass rate — lower means the dangerous checks are the ones failing.",
+   "<b>Feeds Exposure Score<\/b> — each asset's worst rating replaces the failed-check count in Exposure Score's compliance factor.",
+   "<b>Config Priority tags<\/b> — Config Priority : Critical / High / Medium / Low on each asset by its worst rating — gated, add-only, paged at 1,999 assets per navi job.",
+   "<b>By tag<\/b> — run over one tag's assets; tagging from that view reaches only them."]},
  contract:{does:"Automation Station turns your tagging history and a plain-English policy into a workflow: which specialists tag, with what logic, which ACR changes to make, which stale tags to clear first, and how often to run. It always shows the plan first; only when you arm it does the loop execute — every few hours, behind the same write gate as everything else.",caps:[
    "<b>Start from what you did<\/b> — build the contract from the Tagging log (or an exported tag-log CSV): the specialists you used and the ACR changes you made become the starting policy.",
    "<b>Per-specialist policy<\/b> — 19 tagging specialists, each on or off with plain-English logic; without a policy a specialist proposes its riskiest top 50.",
@@ -2263,6 +2271,7 @@ const _SIDE_GROUPS=[
     ['🏷️','Custom App Discovery','/agents/customapp/page.html'],
     ['🕸️','Web App Report','/agents/was/page.html'],
     ['⚖️','Compliance Overview','/agents/compliance/page.html'],
+    ['📐','Configuration Priority','/agents/config_priority/page.html'],
     ['🕸️','Attack Paths','/agents/attackpath/page.html'],
     ['🩺','Scan Health','/agents/scan_eval/page.html'],
   ]],

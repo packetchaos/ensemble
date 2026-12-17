@@ -18,6 +18,7 @@ so it holds up on million-asset estates. EPSS refinement (a per-CVE join that ca
 be indexed) is applied only up to ``epss_cap`` assets; above that KEV drives
 exploitability and the response says so.
 """
+from core.errors import swallowed as _swallowed  # no silent excepts
 import datetime
 import heapq
 import math
@@ -36,7 +37,7 @@ FACTORS = [
     {"id": "crit",  "label": "Business criticality",  "hound": "Criticality Calibration · ACR",             "max": 8},
     {"id": "path",  "label": "Attack path",           "hound": "Fenrir",                   "max": 8},
     {"id": "ident", "label": "Identity exposure",     "hound": "Identity Inventory · NHI / account reuse",      "max": 7},
-    {"id": "comp",  "label": "Compliance failure",    "hound": "Compliance Overview · audit controls",   "max": 6},
+    {"id": "comp",  "label": "Compliance failure",    "hound": "Configuration Priority · worst CPR",   "max": 6},
     {"id": "was",   "label": "Web-app exposure",      "hound": "Arachne · WAS",            "max": 5},
     {"id": "eol",   "label": "EOL / unsupported",     "hound": "Charon",                   "max": 5},
     {"id": "exp",   "label": "Internet exposure",     "hound": "Argos / exposed",       "max": 4},
@@ -380,7 +381,9 @@ def _factor_frac(s):
         "crit": 1.0 if s["crown"] else min(s["acr"] or 0, 9) / 9,
         "path": 1.0 if s["path"] == "target" else 0.625 if s["path"] == "entry" else 0.0,
         "ident": 1.0 if s["ident"] >= 2 else (4 / 7) if s["ident"] == 1 else 0.0,
-        "comp": min(1.0, (s["comp"] or 0) / 3),
+        # the asset's worst Configuration Priority Rating (0–10) when a run exists for this navi.db;
+        # else the old proxy — three failed checks = full marks
+        "comp": (min(1.0, s["cpr"] / 10.0) if s.get("cpr") is not None else min(1.0, (s["comp"] or 0) / 3)),
         "was": 1.0 if s["was"] >= 2 else 0.6 if s["was"] == 1 else 0.0,
         "eol": 1.0 if s["eol"] else 0.0,
         "exp": 1.0 if s["exposed"] else 0.0,
@@ -469,6 +472,27 @@ def _silent(s, pts):
 ACT_THRESHOLDS = (80, 60, 40)
 
 
+def _cpr_map(p):
+    """{uuid: worst CPR} from Configuration Priority's last whole-estate run on THIS navi.db, or
+    None (no run yet / navi.db changed since) — then the factor falls back to the failed-check count."""
+    try:
+        from core import config_priority
+        m = config_priority.score_map(p)
+        return m["scores"] if m else None
+    except Exception as _e:
+        _swallowed(_e)
+        return None
+
+
+def _cpr_built(p=None):
+    try:
+        from core import config_priority
+        m = config_priority.score_map(p)
+        return (m or {}).get("built_at")
+    except Exception:
+        return None
+
+
 def _scored(p, wmap, epss_map, only=None):
     """Stream (signals, factor points, unrounded score, score) for every asset (or `only` one)."""
     # "blind" = scanned but NOT credentialed (core.credstate — any 19506 "Credentialed
@@ -481,6 +505,7 @@ def _scored(p, wmap, epss_map, only=None):
             _bl = credstate.sets(p)["blind"]
     except Exception:
         _bl = None                                     # keep the query's failure-plugin flag
+    cpr = _cpr_map(p)
     con = db.connect(p)
     con.row_factory = sqlite3.Row
     con.create_function("_cert_days", 1, _cert_days, deterministic=True)
@@ -492,6 +517,9 @@ def _scored(p, wmap, epss_map, only=None):
                 break
             for r in batch:
                 s = _row_signals(r, epss_map)
+                if cpr is not None:
+                    v = cpr.get(s["uuid"])
+                    s["cpr"] = float(v) if v is not None else (0.0 if not s["comp"] else None)
                 if _bl is not None:
                     s["blind"] = 1 if s["uuid"] in _bl else 0
                 pts = _factor_pts(s, wmap)
@@ -780,7 +808,8 @@ def cache_extra(weights=None):
         sla = _sla_days(None)
     except Exception:
         sla = {}
-    return {"w": {k: round(v, 1) for k, v in sorted(wmap.items())} if custom else "default", "sla": sla}
+    return {"w": {k: round(v, 1) for k, v in sorted(wmap.items())} if custom else "default", "sla": sla,
+            "cpr": _cpr_built()}       # a new Configuration Priority run re-scores the compliance factor
 
 
 def _score_store():

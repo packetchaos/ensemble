@@ -1,0 +1,31 @@
+{
+  "_about": "Configuration Priority Rating (core/config_priority.py): baseline threat prevalence per MITRE ATT&CK technique, 0-1. This is the floor of the threat score: CISA KEV CVEs mapped to the technique (CTID ATT&CK->CVE) and open KEV findings in navi.db lift it toward 1 (threat = baseline + (1 - baseline) x (0.6 x KEV + 0.4 x open here)). Put your own threat intel here. Revoked ids (e.g. T1562.001) are resolved to the current technique (T1685) automatically. Point NAVI_CPR_WEIGHTS at another file to swap the whole table.",
+  "techniques": {
+    "T1190": 1.0,
+    "T1078": 0.95,
+    "T1021": 0.9,
+    "T1021.002": 0.8,
+    "T1133": 0.9,
+    "T1003": 0.9,
+    "T1110": 0.85,
+    "T1059": 0.85,
+    "T1685": 0.85,
+    "T1685.001": 0.6,
+    "T1068": 0.8,
+    "T1210": 0.75,
+    "T1548": 0.75,
+    "T1204": 0.75,
+    "T1557": 0.7,
+    "T1552": 0.7,
+    "T1203": 0.7,
+    "T1070": 0.6,
+    "T1046": 0.5,
+    "T1222": 0.5,
+    "T1005": 0.5,
+    "T1040": 0.45,
+    "T1542": 0.35,
+    "T1091": 0.35,
+    "T1200": 0.3,
+    "T1025": 0.3
+  }
+}
