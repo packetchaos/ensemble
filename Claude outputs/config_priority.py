@@ -492,14 +492,20 @@ def overview(path=None, scope=None, scores=None, kev_catalog=None) -> dict:
     thr = _threat_lookup(model)
     cid = "check_id" if "check_id" in cc else "''"
     af = "audit_file" if "audit_file" in cc else "''"
-    ref = "MAX(reference)" if "reference" in cc else "''"
-    info = "MAX(substr(info,1,400))" if "info" in cc else "''"
 
-    # 1) one profile per control (audit file + check id + name)
+    # 1) one profile per control (audit file + check id + name) — core.compliance.control_profiles:
+    #    the distinct controls from the covering index and one row each for the reference / info
+    #    text when hx_comp_audit exists (⚡ Optimize), else one grouped scan (never a per-control
+    #    lookup without the index — that scans from the top of the table for every control).
+    from core import compliance as _comp
     checks, idx = [], {}
-    for r in db.iter(f"SELECT {af} af, {cid} cid, check_name nm, {ref} ref, {info} inf FROM compliance "
-                     f"WHERE 1=1{ssql} GROUP BY {af}, {cid}, check_name", sargs, path=path):
-        key = (r.get("af") or "", r.get("cid") or "", r.get("nm") or "")
+    extra = {}
+    if "reference" in cc:
+        extra["ref"] = "reference"
+    if "info" in cc:
+        extra["inf"] = "substr(info,1,400)"
+    for a0, c0, n0, r in _comp.control_profiles(path, extra, ssql, sargs):
+        key = (a0 or "", c0 or "", n0 or "")
         p = profile_check(key[2], r.get("inf") or "", r.get("ref") or "", thr)
         p.update({"audit_file": key[0], "check_id": key[1], "check_name": key[2],
                   "passed": 0, "failed": 0, "warning": 0, "sum": 0.0, "max": 0.0,

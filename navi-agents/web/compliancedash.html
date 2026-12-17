@@ -186,10 +186,33 @@ function mountCTabs(){
   const add=document.getElementById('cAddBtn'); if(add) add.onclick=()=>{ if(cAdd()){ mountCTabs(); syncActive(); } };
 }
 
+/* ---------- cached reads (build 542) ----------
+   'frameworks' and 'framework' are a full pass over the compliance table, so the server caches them
+   per navi.db and builds them on the job queue. A build answers {building:{job_id}}: follow the job,
+   then read the cache. You can leave the page; the result is kept for the next visit. */
+async function cpost(action, body, what){
+  const B=x=>Object.assign({_nocache:true},body||{},x||{});
+  let o; try{ o=await CAPI.post(action,B()); }catch(e){ return {ok:false,error:e.message}; }
+  const t0=Date.now();
+  while(o&&o.ok&&!o.result&&o.building){
+    const bd=o.building;
+    flash('flash',`<span class="spin"></span> building ${what} in the background · ${hFmtDur((Date.now()-t0)/1000)} — <b>you can leave this page</b>; the result is kept on the server for your next visit. <a href="/web/agent-runs.html">Runs log</a>`,'run');
+    await new Promise(r=>setTimeout(r,1500));
+    let j=null; try{ const r=await jget('/api/jobs/'+encodeURIComponent(bd.job_id)); j=r&&r.job; }catch(e){}
+    if(j&&j.status==='error') return {ok:false,error:'build failed: '+(j.message||'error')};
+    if(j&&j.status!=='done') continue;
+    try{ o=await CAPI.post(action,B({peek:true})); }catch(e){ return {ok:false,error:e.message}; }
+    if(o&&o.ok&&!o.result&&!o.building){ try{ o=await CAPI.post(action,B()); }catch(e){ return {ok:false,error:e.message}; } }
+  }
+  return o;
+}
+const builtTxt=o=>o&&o.built_at?' · built '+String(o.built_at).replace('T',' ').slice(0,16)+(o.cached?' (cached)':''):'';
+
 /* ---------- framework dropdown ---------- */
 let FRAMEWORKS=[];
 async function loadFrameworks(){
-  let o; try{ o=await CAPI.post('frameworks'); }catch(e){ o={ok:false,error:e.message}; }
+  const o=await cpost('frameworks',{},'the framework list');
+  if(!o||!o.ok){ document.getElementById('fwSelect').innerHTML='<option value="">couldn\'t read the frameworks</option>'; flash('flash','✗ '+esc((o&&(o.error||o.message))||'failed'),'crit'); return; }
   const res=o.result||o;
   if(!res||res.available===false||!(res.frameworks&&res.frameworks.length)){ document.getElementById('fwSelect').innerHTML='<option value="">no compliance data — run an audit scan</option>'; flash('flash','✗ '+esc((res&&res.error)||o.error||'no compliance findings in navi.db'),'warn'); return; }
   FRAMEWORKS=res.frameworks||[];
@@ -224,12 +247,13 @@ async function renderBoard(){
   const bc=document.getElementById('boardCard'), wc=document.getElementById('widgetCard');
   if(!fw){ bc.style.display='none'; wc.style.display='none'; document.getElementById('fwChip').textContent=''; return; }
   flash('flash','<span class="spin"></span> rolling up '+esc(fw)+' adherence…','run');
-  let o; try{ o=await CAPI.post('framework',{framework:fw}); }catch(e){ o={ok:false,error:e.message}; }
+  const o=await cpost('framework',{framework:fw},esc(fw)+' adherence');
+  if(!o||!o.ok){ flash('flash','✗ '+esc((o&&(o.error||o.message))||'failed'),'crit'); return; }
   const r=o.result||o;
   const v=(r&&r.result)?r.result:r;
   if(!v||v.available===false){ flash('flash','✗ no findings mapped to '+esc(fw),'warn'); bc.style.display='none'; wc.style.display='none'; return; }
   flashClear('flash');
-  document.getElementById('fwChip').textContent=v.results+' findings · '+v.assets+' assets';
+  document.getElementById('fwChip').textContent=v.results+' findings · '+v.assets+' assets'+builtTxt(o);
   // KPIs
   const passK=band(v.pass_pct);
   document.getElementById('kpis').innerHTML=
@@ -380,10 +404,15 @@ async function loadWrites(){ try{ const h=await jget('/api/health'); WRITES={ena
   mountAgentHeader({icon:'⚖️',name:'Compliance Dashboard',sub:'Compliance Overview · framework adherence · up to 5 dashboards'});
   mountCTabs();
   loadWrites();
-  // explicit-run: the frameworks list and the board read navi.db's compliance table — ▶ Load
-  flash('flash','Nothing loads automatically — click <b>▶ Load</b> to read the frameworks and this board from navi.db.','idle');
+  // explicit-run: nothing is computed on open. If the server already has this navi.db's framework
+  // list cached (build 542), it renders at once; otherwise ▶ Load builds it in the background.
   const lb=document.getElementById('cdLoad');
-  await new Promise(res=>{ lb.onclick=()=>{ lb.onclick=reload; res(); }; });
+  let pk=null; try{ pk=await CAPI.post('frameworks',{_nocache:true,peek:true}); }catch(e){}
+  if(!(pk&&pk.ok&&pk.result)){
+    flash('flash',(pk&&pk.building)?'<span class="spin"></span> a framework build is already running — click <b>▶ Load</b> to follow it.'
+      :'Nothing loads automatically — click <b>▶ Load</b> to read the frameworks and this board from navi.db. Large estates build in the background and are kept on the server.','idle');
+    await new Promise(res=>{ lb.onclick=()=>{ lb.onclick=reload; res(); }; });
+  } else { lb.onclick=reload; }
   lb.disabled=true; flashClear('flash');
   await loadFrameworks();
   // ?framework=<name> deep-link (e.g. from Compliance Overview' Framework exposure bars) — focus

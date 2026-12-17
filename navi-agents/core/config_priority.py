@@ -492,24 +492,20 @@ def overview(path=None, scope=None, scores=None, kev_catalog=None) -> dict:
     thr = _threat_lookup(model)
     cid = "check_id" if "check_id" in cc else "''"
     af = "audit_file" if "audit_file" in cc else "''"
-    ref = "MAX(reference)" if "reference" in cc else "''"
-    info = "MAX(substr(info,1,400))" if "info" in cc else "''"
 
-    # 1) one profile per control (audit file + check id + name). Two steps: the distinct controls
-    #    from the narrow covering index (hx_comp_audit, ⚡ Optimize), then ONE row per control for
-    #    its reference / info text. A single GROUP BY with MAX(reference) makes SQLite walk the
-    #    index and read every wide table row at random (measured cold, 800k rows: 4.7 s → 0.1 s).
+    # 1) one profile per control (audit file + check id + name) — core.compliance.control_profiles:
+    #    the distinct controls from the covering index and one row each for the reference / info
+    #    text when hx_comp_audit exists (⚡ Optimize), else one grouped scan (never a per-control
+    #    lookup without the index — that scans from the top of the table for every control).
+    from core import compliance as _comp
     checks, idx = [], {}
-    raw = [(r.get("af"), r.get("cid"), r.get("nm")) for r in db.iter(
-        f"SELECT {af} af, {cid} cid, check_name nm FROM compliance WHERE 1=1{ssql} "
-        f"GROUP BY {af}, {cid}, check_name", sargs, path=path)]
-    # `IS ?` matches NULLs and still uses the index (COALESCE(col,'')=? would not)
-    one = (f"SELECT {ref.replace('MAX(', '(')} ref, {info.replace('MAX(', '(')} inf FROM compliance "
-           f"WHERE {af} IS ? AND {cid} IS ? AND check_name IS ? LIMIT 1")
-    for rk in raw:
-        key = (rk[0] or "", rk[1] or "", rk[2] or "")
-        rr = db.query(one, rk, path=path)
-        r = rr[0] if rr else {}
+    extra = {}
+    if "reference" in cc:
+        extra["ref"] = "reference"
+    if "info" in cc:
+        extra["inf"] = "substr(info,1,400)"
+    for a0, c0, n0, r in _comp.control_profiles(path, extra, ssql, sargs):
+        key = (a0 or "", c0 or "", n0 or "")
         p = profile_check(key[2], r.get("inf") or "", r.get("ref") or "", thr)
         p.update({"audit_file": key[0], "check_id": key[1], "check_name": key[2],
                   "passed": 0, "failed": 0, "warning": 0, "sum": 0.0, "max": 0.0,

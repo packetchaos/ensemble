@@ -72,20 +72,61 @@ def tag(p):
             **({"scope": tagscope.describe(k, v)} if scope else {})}, 200
 
 
+# ---- Compliance Dashboard (web/compliancedash.html) — build 542 ------------------------------------
+# Both reads are a full pass over the compliance table (tens of millions of rows on a large estate),
+# so they are cached on disk per navi.db signature and built on the job queue; a page open only
+# reads the cache (the "open" budget is 5 s). {peek:true} never computes; {force:true} rebuilds.
+# A build answers {building:{job_id, started}} — poll /api/jobs/<id>, then ask again.
+import datetime as _dt
+from core import jobq as _jobq, snapcache as _snap
+SNAP_FW = _snap.Snapshots("compliance_fw", version=1, keep=2)
+SNAP_FWV = _snap.Snapshots("compliance_fwv", version=1, keep=24)
+
+
+def _cached(store, extra, build, label, p):
+    st = store.state(extra=extra)
+    snap, bld = st["snap"], st["building"]
+    if snap and not p.get("force"):
+        return {"ok": True, "result": snap["result"], "cached": True,
+                "built_at": snap["meta"].get("built_at"), "build_sec": snap["meta"].get("build_sec")}, 200
+    if p.get("peek") or bld:
+        return {"ok": True, "result": None, "building": bld}, 200
+    b = store.start(lambda fn: _jobq.submit(fn, {"agent": "compliance", "action": "frameworks", "label": label}),
+                    build, extra=extra, label=label)
+    return {"ok": True, "result": None, "building": b}, 200
+
+
+def _fw_build():
+    """The dropdown, then the view of the framework the page opens on (the most-failing one) —
+    one job, so the first board is ready with the list."""
+    from core import compliance as _c
+    res = _c.frameworks_list()
+    try:
+        fws = res.get("frameworks") or []
+        if fws:
+            ex = {"fw": fws[0]["framework"]}
+            if not SNAP_FWV.state(extra=ex)["snap"]:
+                SNAP_FWV.build(lambda: _c.framework_view(fws[0]["framework"]), extra=ex)
+    except Exception as _e:
+        from core.errors import swallowed
+        swallowed(_e)
+    return res
+
+
 def frameworks(p):
     """List the compliance frameworks present (HIPAA / PCI / NIST / CIS / ISO …) — the
-    Compliance Dashboard dropdown."""
-    from core import compliance as _c
-    return {"ok": True, "result": _c.frameworks_list()}, 200
+    Compliance Dashboard dropdown. Cached per navi.db; built in the background."""
+    return _cached(SNAP_FW, {}, _fw_build, "Compliance Dashboard · frameworks", p)
 
 
 def framework(p):
-    """Adherence for one framework — every finding mapped to it, rolled up."""
+    """Adherence for one framework — every finding mapped to it, rolled up. Cached per navi.db +
+    framework; built in the background."""
     from core import compliance as _c
     fw = (p.get("framework") or "").strip()
     if not fw:
         return {"ok": False, "error": "framework required"}, 400
-    return {"ok": True, "result": _c.framework_view(fw)}, 200
+    return _cached(SNAP_FWV, {"fw": fw}, lambda: _c.framework_view(fw), "Compliance Dashboard · " + fw, p)
 
 
 ACTIONS = {"overview": overview, "tag": tag, "frameworks": frameworks, "framework": framework}

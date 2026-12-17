@@ -14,7 +14,9 @@ navi schema quirks this module hides from the pages:
 """
 from core.errors import swallowed as _swallowed  # no silent excepts
 import ast
+import heapq
 import re
+import threading
 
 from core import db
 
@@ -733,40 +735,192 @@ def correlation_targets(path=None, asset_uuid=None):
 # --------------------------------------------------------------------------- #
 #  Framework-scoped adherence — the Compliance Dashboard drives these         #
 # --------------------------------------------------------------------------- #
+# --------------------------------------------------------------------------- #
+#  Per-CONTROL building blocks (build 542). `reference` (the framework mapping) belongs to the
+#  control, not the asset: every asset that runs check 5.2.10 carries the same text. So the
+#  "framework index" is a small control → [framework, control] map — a few hundred to a few
+#  thousand entries — and every count is a SQL aggregate over the covering compliance indexes
+#  (hx_comp_audit / hx_comp_check, ⚡ Optimize). The old path read EVERY row into Python and
+#  parsed its reference (800k rows: 32 s / 776 MB for the dropdown; tens of millions: never).
+# --------------------------------------------------------------------------- #
+_CTL_MEMO = {}
+_CTL_LOCK = threading.Lock()
+
+
+def has_index(name, path=None):
+    try:
+        return bool(db.query("SELECT 1 FROM sqlite_master WHERE type='index' AND name=?", (name,), path=path))
+    except Exception:
+        return False
+
+
+def _key_cols(path=None):
+    cc = _cols("compliance", path)
+    return ("audit_file" if "audit_file" in cc else "''", "check_id" if "check_id" in cc else "''", cc)
+
+
+def control_profiles(path=None, extra=None, scope_sql="", scope_args=()):
+    """[(audit_file, check_id, check_name, {alias: value})] — one entry per control.
+    extra: {alias: SQL expression over one row} (e.g. {"ref": "reference"}), read from ONE row per
+    control. With hx_comp_audit (⚡ Optimize): the distinct controls come from the covering index and
+    each control's text is one indexed lookup. Without it: one grouped scan (never a per-control
+    lookup — that would scan from the top of the table for every control)."""
+    af, cid, cc = _key_cols(path)
+    ex = {a: e for a, e in (extra or {}).items()}
+    sel_x = "".join(f", {e} AS {a}" for a, e in ex.items())
+    if has_index("hx_comp_audit", path) and af != "''" and cid != "''":
+        keys = [(r[0], r[1], r[2]) for r in db.iter(
+            f"SELECT {af}, {cid}, check_name FROM compliance WHERE 1=1{scope_sql} "
+            f"GROUP BY {af}, {cid}, check_name", scope_args, path=path, tuples=True)]
+        if not ex:
+            return [(k[0], k[1], k[2], {}) for k in keys]
+        one = (f"SELECT 1{sel_x} FROM compliance WHERE {af} IS ? AND {cid} IS ? AND check_name IS ? LIMIT 1")
+        out = []
+        for k in keys:
+            rr = db.query(one, k, path=path)
+            out.append((k[0], k[1], k[2], {a: (rr[0].get(a) if rr else None) for a in ex}))
+        return out
+    sel_m = "".join(f", MAX({e}) AS {a}" for a, e in ex.items())
+    return [(r.get("af"), r.get("cid"), r.get("nm"), {a: r.get(a) for a in ex}) for r in db.iter(
+        f"SELECT {af} af, {cid} cid, check_name nm{sel_m} FROM compliance WHERE 1=1{scope_sql} "
+        f"GROUP BY {af}, {cid}, check_name", scope_args, path=path)]
+
+
+def _controls(path=None):
+    """Every control with its counts and parsed framework refs, memoised per navi.db signature:
+    {key: {audit_file, check_id, check_name, refs, passed, failed, warning, total, assets,
+    failed_assets}}. One grouped pass over the covering index + one control-profile read."""
+    from core import snapcache
+    sig = (snapcache.db_file(path), snapcache.db_signature(path))
+    with _CTL_LOCK:
+        hit = _CTL_MEMO.get(sig)
+    if hit is not None:
+        return hit
+    af, cid, _cc = _key_cols(path)
+    ctl = {}
+    for r in db.iter(
+            f"SELECT {af} af, {cid} cid, check_name nm, "
+            f"SUM(CASE WHEN {_FAILED} THEN 1 ELSE 0 END) f, SUM(CASE WHEN upper(status) LIKE 'PASS%' THEN 1 ELSE 0 END) p, "
+            f"SUM(CASE WHEN upper(status) LIKE 'WARN%' THEN 1 ELSE 0 END) w, COUNT(*) n, "
+            f"COUNT(DISTINCT asset_uuid) a, COUNT(DISTINCT CASE WHEN {_FAILED} THEN asset_uuid END) fa "
+            f"FROM compliance GROUP BY {af}, {cid}, check_name", path=path):
+        k = (r.get("af"), r.get("cid"), r.get("nm"))
+        ctl[k] = {"audit_file": k[0] or "", "check_id": k[1], "check_name": k[2] or k[1], "refs": [],
+                  "passed": int(r.get("p") or 0), "failed": int(r.get("f") or 0), "warning": int(r.get("w") or 0),
+                  "total": int(r.get("n") or 0), "assets": int(r.get("a") or 0), "failed_assets": int(r.get("fa") or 0)}
+    if "reference" in _cc:
+        for a, c, n, x in control_profiles(path, {"ref": "reference"}):
+            e = ctl.get((a, c, n))
+            if e is not None:
+                e["refs"] = parse_reference(x.get("ref"))
+    with _CTL_LOCK:
+        _CTL_MEMO.clear()                      # one navi.db at a time is plenty
+        _CTL_MEMO[sig] = ctl
+    return ctl
+
+
+def _fw_controls(ctl, framework):
+    """{key: [control ids]} for the controls mapped to `framework` (case-insensitive)."""
+    fwl = str(framework).strip().lower()
+    out = {}
+    for k, e in ctl.items():
+        cs = [x.get("control") for x in e["refs"] if x.get("framework", "").strip().lower() == fwl]
+        if cs:
+            out[k] = [c for c in cs if c]
+    return out
+
+
+_KEY_CHUNK = 3000            # 3 parameters per control: stays under SQLite's 32,766 variable limit
+
+
+def _key_in(path, keys):
+    """[(SQL fragment, args)] matching exactly the rows of `keys` (audit_file, check_id, check_name),
+    over the columns this navi.db has. Non-NULL parts are a row-value IN — `(audit_file, check_id,
+    check_name) IN (VALUES …)`: one indexed SEARCH per control with hx_comp_audit, ONE sequential
+    scan with a bloom filter without it (a JOIN on the key list scans once per control). IN compares
+    with `=`, which never matches NULL, so keys are grouped by which parts are NULL and those parts
+    become `col IS NULL` — still an index equality. Rows match exactly one key, so callers can add up
+    the fragments' results."""
+    af, cid, _cc = _key_cols(path)
+    names = [c for c in (af, cid, "check_name")]
+    groups = {}
+    for k in keys:
+        mask = tuple(i for i, c in enumerate(names) if c != "''" and k[i] is None)
+        groups.setdefault(mask, []).append(k)
+    out = []
+    for mask, ks in groups.items():
+        live = [i for i, c in enumerate(names) if c != "''" and i not in mask]
+        conds = [f"{names[i]} IS NULL" for i in mask]
+        args = ()
+        if live:
+            row = "(" + ",".join("?" * len(live)) + ")"
+            cols = ", ".join(names[i] for i in live)
+            conds.append(f"({cols}) IN (VALUES " + ",".join(row for _ in ks) + ")")
+            args = tuple(k[i] for k in ks for i in live)
+        out.append(("(" + " AND ".join(conds) + ")" if conds else "1=1", args))
+    return out
+
+
+def _assets_for(path, keys, per_asset=False):
+    """Over the rows of `keys` (controls): {asset_uuid: [failed, warning, passed]} when per_asset,
+    else the set of asset uuids. GROUP BY +asset_uuid on purpose: a plain GROUP BY lets SQLite walk
+    hx_comp_asset in order with one random table read per row (the 'unordered' trap) when the
+    covering indexes aren't built yet."""
+    keys = list(keys)
+    acc = {} if per_asset else set()
+    parts = [fa for i in range(0, len(keys), _KEY_CHUNK) for fa in _key_in(path, keys[i:i + _KEY_CHUNK])]
+    for frag, args in parts:
+        if per_asset:
+            for u, f, w, p in db.iter(
+                    "SELECT asset_uuid, SUM(CASE WHEN upper(status) LIKE 'FAIL%' THEN 1 ELSE 0 END), "
+                    "SUM(CASE WHEN upper(status) LIKE 'WARN%' THEN 1 ELSE 0 END), "
+                    "SUM(CASE WHEN upper(status) LIKE 'PASS%' THEN 1 ELSE 0 END) "
+                    "FROM compliance WHERE " + frag + " GROUP BY +asset_uuid", args, path=path, tuples=True):
+                a = acc.get(u)
+                if a is None:
+                    acc[u] = [int(f or 0), int(w or 0), int(p or 0)]
+                else:
+                    a[0] += int(f or 0); a[1] += int(w or 0); a[2] += int(p or 0)
+        else:
+            for (u,) in db.iter("SELECT asset_uuid FROM compliance WHERE " + frag + " GROUP BY +asset_uuid",
+                                args, path=path, tuples=True):
+                acc.add(u)
+    return acc
+
+
 def frameworks_list(path=None):
     """Distinct frameworks across all findings (parsed from `reference`), each with
-    pass/fail/warning + control/asset counts — populates the dashboard dropdown."""
+    pass/fail/warning + control/asset counts — populates the dashboard dropdown.
+    Built from the per-control map: one grouped index pass + one asset count per framework."""
     if not _table_exists("compliance", path):
         return {"available": False, "reason": "no compliance data in navi.db — run navi config update compliance"}
+    ctl = _controls(path)
     fw = {}
-    try:
-        rows = db.query("SELECT asset_uuid, status, reference FROM compliance", path=path)
-    except Exception:
-        rows = []
-    for r in rows:
-        st = _norm_status(r.get("status"))
+    for k, e in ctl.items():
         seen = set()
-        for ref in parse_reference(r.get("reference")):
+        for ref in e["refs"]:
             f = ref.get("framework", "").strip()
-            if not f or f in seen:
+            if not f:
+                continue
+            x = fw.setdefault(f, {"framework": f, "results": 0, "passed": 0, "failed": 0, "warning": 0,
+                                  "controls": set(), "keys": set()})
+            if ref.get("control"):
+                x["controls"].add(ref["control"])
+            if f in seen:                       # a row counts once per framework, as before
                 continue
             seen.add(f)
-            e = fw.setdefault(f, {"framework": f, "results": 0, "passed": 0, "failed": 0,
-                                  "warning": 0, "controls": set(), "assets": set()})
-            e["results"] += 1
-            if st in ("passed", "failed", "warning"):
-                e[st] += 1
-            if ref.get("control"):
-                e["controls"].add(ref["control"])
-            if r.get("asset_uuid"):
-                e["assets"].add(r["asset_uuid"])
+            x["keys"].add(k)
+            x["results"] += e["total"]
+            x["passed"] += e["passed"]
+            x["failed"] += e["failed"]
+            x["warning"] += e["warning"]
     out = []
-    for f, e in fw.items():
-        pf = e["passed"] + e["failed"]
-        out.append({"framework": f, "results": e["results"], "passed": e["passed"],
-                    "failed": e["failed"], "warning": e["warning"], "controls": len(e["controls"]),
-                    "assets": len(e["assets"]),
-                    "pass_pct": round(100.0 * e["passed"] / pf, 1) if pf else None})
+    for f, x in fw.items():
+        pf = x["passed"] + x["failed"]
+        out.append({"framework": f, "results": x["results"], "passed": x["passed"],
+                    "failed": x["failed"], "warning": x["warning"], "controls": len(x["controls"]),
+                    "assets": len(_assets_for(path, x["keys"])),
+                    "pass_pct": round(100.0 * x["passed"] / pf, 1) if pf else None})
     out.sort(key=lambda x: (-x["failed"], -x["results"], x["framework"]))
     return {"available": True, "frameworks": out}
 
@@ -774,76 +928,67 @@ def frameworks_list(path=None):
 def framework_view(framework, path=None):
     """Adherence for ONE framework: control (check) pass/fail/warn, per-asset pass %,
     coverage and the top failing controls — using every finding whose `reference`
-    maps to that framework."""
+    maps to that framework. Per-control numbers come from the control map; per-asset numbers
+    from one indexed aggregate over that framework's controls; only the 300 asset rows and 40
+    controls the page shows are dressed (names, solutions)."""
     if not framework or not str(framework).strip():
         return {"available": False, "reason": "framework required"}
     if not _table_exists("compliance", path):
         return {"available": False, "reason": "no compliance data in navi.db"}
-    fwl = str(framework).strip().lower()
+    ctl = _controls(path)
+    mine = _fw_controls(ctl, framework)
     by_status = {"passed": 0, "failed": 0, "warning": 0}
-    per_asset, audit, checks = {}, {}, {}
-    try:
-        rows = db.query("SELECT asset_uuid, check_id, check_name, status, reference, "
-                        "audit_file, solution FROM compliance", path=path)
-    except Exception:
-        rows = []
-    for r in rows:
-        refs = [x for x in parse_reference(r.get("reference"))
-                if x.get("framework", "").strip().lower() == fwl]
-        if not refs:
-            continue
-        st = _norm_status(r.get("status"))
-        if st in by_status:
-            by_status[st] += 1
-        u = r.get("asset_uuid")
-        pa = per_asset.setdefault(u, {"passed": 0, "failed": 0, "warning": 0})
-        if st in pa:
-            pa[st] += 1
-        af = r.get("audit_file") or ""
-        aa = audit.setdefault(af, {"audit_file": af, "passed": 0, "failed": 0, "warning": 0})
-        if st in aa:
-            aa[st] += 1
-        cid = r.get("check_id")
-        ca = checks.setdefault(cid, {"check_id": cid, "check_name": r.get("check_name") or cid,
-                                     "controls": set(), "passed": 0, "failed": 0, "warning": 0,
-                                     "assets": set(), "fassets": set(), "audit_file": af, "solution": r.get("solution") or ""})
-        if st in ca:
-            ca[st] += 1
-        if u:
-            ca["assets"].add(u)
-            if st == "failed":
-                ca["fassets"].add(u)
-        for x in refs:
-            if x.get("control"):
-                ca["controls"].add(x["control"])
-
-    idents = _identities(path, list(per_asset.keys()))
+    audit = {}
+    clist = []
+    for k, cs in mine.items():
+        e = ctl[k]
+        for s in by_status:
+            by_status[s] += e[s]
+        aa = audit.setdefault(e["audit_file"], {"audit_file": e["audit_file"], "passed": 0, "failed": 0, "warning": 0})
+        for s in ("passed", "failed", "warning"):
+            aa[s] += e[s]
+        pf = e["passed"] + e["failed"]
+        clist.append({"key": k, "check_id": e["check_id"], "check_name": e["check_name"], "controls": sorted(set(cs))[:8],
+                      "passed": e["passed"], "failed": e["failed"], "warning": e["warning"],
+                      "assets": e["assets"], "failed_assets": e["failed_assets"],
+                      "audit_file": e["audit_file"], "solution": "",
+                      "pass_pct": round(100.0 * e["passed"] / pf, 1) if pf else None})
+    clist.sort(key=lambda c: (-(c["failed"]), -(c["warning"]), c["check_name"] or ""))
+    top = clist[:40]
+    if top and "solution" in _cols("compliance", path):    # one row per shown control, not per finding
+        af, cid, _cc = _key_cols(path)
+        one = f"SELECT solution FROM compliance WHERE {af} IS ? AND {cid} IS ? AND check_name IS ? LIMIT 1"
+        if has_index("hx_comp_audit", path) and af != "''":
+            for c in top:
+                rr = db.query(one, c["key"], path=path)
+                c["solution"] = (rr[0].get("solution") if rr else "") or ""
+        else:                                   # no index: ONE scan for all 40, not one per control
+            want = {c["key"]: c for c in top}
+            for frag, args in _key_in(path, list(want)):
+                for r in db.iter(f"SELECT {af} af, {cid} cid, check_name nm, MAX(solution) s FROM compliance "
+                                 f"WHERE {frag} GROUP BY +{af}, +{cid}, +check_name", args, path=path):
+                    c = want.get((r.get("af"), r.get("cid"), r.get("nm")))
+                    if c:
+                        c["solution"] = r.get("s") or ""
+    for c in clist:
+        c.pop("key", None)
+    per_asset = _assets_for(path, mine.keys(), per_asset=True) if mine else {}
+    worst = heapq.nsmallest(300, per_asset.items(), key=lambda kv: (-kv[1][0], -kv[1][1], kv[0] or ""))
+    idents = _identities(path, [u for u, _ in worst])
     assets = []
-    for u, pa in per_asset.items():
-        pf = pa["passed"] + pa["failed"]
+    for u, (f, w, p) in worst:
+        pf = p + f
         idn = idents.get(u, {})
         assets.append({"asset_uuid": u, "hostname": idn.get("hostname") or "", "ip": idn.get("ip") or "",
-                       "passed": pa["passed"], "failed": pa["failed"], "warning": pa["warning"],
-                       "pass_pct": round(100.0 * pa["passed"] / pf, 1) if pf else None})
-    assets.sort(key=lambda a: (-(a["failed"]), -(a["warning"])))
-
-    clist = []
-    for cid, ca in checks.items():
-        pf = ca["passed"] + ca["failed"]
-        clist.append({"check_id": cid, "check_name": ca["check_name"], "controls": sorted(ca["controls"])[:8],
-                      "passed": ca["passed"], "failed": ca["failed"], "warning": ca["warning"],
-                      "assets": len(ca["assets"]), "failed_assets": len(ca["fassets"]),
-                      "audit_file": ca["audit_file"], "solution": ca["solution"],
-                      "pass_pct": round(100.0 * ca["passed"] / pf, 1) if pf else None})
-    clist.sort(key=lambda c: (-(c["failed"]), -(c["warning"]), c["check_name"]))
-
-    total = sum(by_status.values())
+                       "passed": p, "failed": f, "warning": w,
+                       "pass_pct": round(100.0 * p / pf, 1) if pf else None})
+    total = sum(e["total"] for e in (ctl[k] for k in mine))
     pf = by_status["passed"] + by_status["failed"]
     return {"available": True, "framework": framework, "results": total, "by_status": by_status,
             "passed": by_status["passed"], "failed": by_status["failed"], "warning": by_status["warning"],
             "pass_pct": round(100.0 * by_status["passed"] / pf, 1) if pf else None,
-            "controls": len(checks), "failing_controls": sum(1 for c in clist if c["failed"] > 0),
-            "assets": len(per_asset), "top_failing": clist[:40], "assets_rows": assets[:300],
+            "controls": len(clist), "failing_controls": sum(1 for c in clist if c["failed"] > 0),
+            "assets": len(per_asset), "top_failing": clist[:40], "assets_rows": assets,
             "audit_files": sorted(audit.values(), key=lambda x: -x["failed"])}
 
 
