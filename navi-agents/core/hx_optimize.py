@@ -3,7 +3,7 @@
 
 What it does, on navi.db itself (a SEPARATE write connection; the console's own
 connection stays read-only):
-  1. CREATE INDEX IF NOT EXISTS for the seven `hx_*` indexes below — only for tables and
+  1. CREATE INDEX IF NOT EXISTS for the `hx_*` indexes below — only for tables and
      columns this navi.db has (navi versions differ). One index per transaction, so a
      cancel loses at most the one being built.
   2. PRAGMA analysis_limit=1000; ANALYZE   (bounded: seconds even at 420M rows).
@@ -44,7 +44,16 @@ INDEXES = [
     ("hx_v_asset", "vulns", ("asset_uuid", "plugin_id", "state", "severity"), 66.0),
     ("hx_tags_asset", "tags", ("asset_uuid", "tag_key", "tag_value"), 70.0),
     ("hx_tags_kv", "tags", ("tag_key", "tag_value", "asset_uuid"), 70.0),
-    ("hx_comp_asset", "compliance", ("asset_uuid",), 45.0),
+    # compliance (build 541): a real compliance row averages ~1.8 KB (info, solution, see-also,
+    # actual / expected text), and the rollups need only status + ids. These three COVER every
+    # compliance rollup and drill-down, so they read a ~65–190 B index row instead of the table
+    # (measured, 800k rows / 1.7 GB, cold: Overview controls 2.5 → 0.8 s, per-asset rollup
+    # 2.0 → 0.4 s, assets failing one control 1.8 → 0.0 s, one benchmark 1.9 → 0.2 s).
+    # hx_comp_check carries audit_file + check_name ON PURPOSE: without them SQLite walks it for
+    # GROUP BY check_id and reads the table row by row (Overview got 2× SLOWER in the test).
+    ("hx_comp_asset", "compliance", ("asset_uuid", "status", "check_id"), 70.0),
+    ("hx_comp_check", "compliance", ("check_id", "status", "asset_uuid", "audit_file", "check_name"), 190.0),
+    ("hx_comp_audit", "compliance", ("audit_file", "check_id", "check_name", "status", "asset_uuid"), 190.0),
     ("hx_certs_asset", "certs", ("asset_uuid",), 45.0),
     ("hx_sw_asset", "software", ("asset_uuid",), 45.0),
     # Argos / C2 resolve a host by IP or hostname: without these, that lookup scans assets

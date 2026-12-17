@@ -47,7 +47,7 @@ def make_db(path, n=30000, certs=False, software=False, state=True):
     c.execute("CREATE TABLE vulns (asset_uuid text, plugin_id text, %s severity text, plugin_name text, output text)"
               % ("state text," if state else ""))
     c.execute("CREATE TABLE tags (asset_uuid text, tag_key text, tag_value text, tag_uuid text)")
-    c.execute("CREATE TABLE compliance (asset_uuid text, check_name text, status text)")
+    c.execute("CREATE TABLE compliance (asset_uuid text, check_id text, check_name text, status text, audit_file text)")
     if certs:
         c.execute("CREATE TABLE certs (asset_uuid text, subject_name text)")
     if software:
@@ -58,7 +58,7 @@ def make_db(path, n=30000, certs=False, software=False, state=True):
             + (r.choice(["critical", "high", "low", "info"]), "Plugin %d" % r.randrange(500), "o" * 40) for _ in range(n)]
     c.executemany("INSERT INTO vulns VALUES (%s)" % ",".join("?" * len(rows[0])), rows)
     c.executemany("INSERT INTO tags VALUES (?,?,?,?)", [("a%04d" % i, "Owner", "Team %d" % (i % 7), "u") for i in range(2000)])
-    c.executemany("INSERT INTO compliance VALUES (?,?,?)", [("a%04d" % (i % 2000), "c%d" % i, "FAILED") for i in range(3000)])
+    c.executemany("INSERT INTO compliance VALUES (?,?,?,?,?)", [("a%04d" % (i % 2000), "%d.1" % (i % 50), "c%d" % (i % 50), "FAILED", "CIS.audit") for i in range(3000)])
     c.commit()
     c.close()
 
@@ -104,12 +104,12 @@ KEYS = {"ok", "db_path", "indexes", "missing", "skipped", "est_bytes", "est_s", 
         "tmp_dir", "stats_present", "unordered", "navi_idx", "optimized", "navi_busy", "job", "rates"}
 check(s["ok"] and KEYS <= set(s), "status() has every key the card reads (missing: %s)" % (KEYS - set(s)))
 check([i["name"] for i in s["indexes"]] == ["hx_v_plugin", "hx_v_asset", "hx_tags_asset", "hx_tags_kv",
-                                            "hx_comp_asset", "hx_certs_asset", "hx_sw_asset",
+                                            "hx_comp_asset", "hx_comp_check", "hx_comp_audit", "hx_certs_asset", "hx_sw_asset",
                                             "hx_assets_ip", "hx_assets_host", "hx_v_mod"],
-      "ten hx_ indexes, vulns first (assets ip/hostname since build 455, the partial recast index since 534)")
+      "twelve hx_ indexes, vulns first (assets ip/hostname since build 455, the partial recast index since 534, covering compliance since 541)")
 check(s["missing"] == ["hx_v_plugin", "hx_v_asset", "hx_tags_asset", "hx_tags_kv", "hx_comp_asset",
-                      "hx_assets_ip", "hx_assets_host"],
-      "missing = the seven whose tables exist (got %r)" % s["missing"])
+                      "hx_comp_check", "hx_comp_audit", "hx_assets_ip", "hx_assets_host"],
+      "missing = the nine whose tables exist (got %r)" % s["missing"])
 check({x["name"] for x in s["skipped"]} == {"hx_certs_asset", "hx_sw_asset", "hx_v_mod"}
       and all(("no " in x["reason"]) or (x["name"] == "hx_v_mod" and "column" in x["reason"]) for x in s["skipped"]),
       "no certs / software table → skipped with a reason (and hx_v_mod: vulns has no recast columns)")
@@ -150,7 +150,7 @@ check("hx_v_asset" in plan("SELECT count(*) FROM vulns WHERE asset_uuid='a0001'"
 before = index_names()
 t0 = time.time()
 r2 = hx.optimize(DB)
-check(r2["ok"] and r2["built"] == [] and len(r2["existed"]) == 7 and index_names() == before,
+check(r2["ok"] and r2["built"] == [] and len(r2["existed"]) == 9 and index_names() == before,
       "re-run builds nothing (%.2fs)" % (time.time() - t0))
 check(all(stat1()[n].split().count("unordered") == 1 for n in ("hx_v_plugin", "hx_v_asset")),
       "re-run leaves exactly one 'unordered' token")
@@ -188,13 +188,13 @@ so = hx.status(old)
 check({x["name"] for x in so["skipped"]} == {"hx_v_plugin", "hx_v_asset", "hx_v_mod"}
       and all("column" in x["reason"] for x in so["skipped"]), "vulns without state → both vulns indexes skipped")
 ro = hx.optimize(old)
-check(ro["ok"] and {b["name"] for b in ro["built"]} == {"hx_tags_asset", "hx_tags_kv", "hx_comp_asset",
-                                                        "hx_certs_asset", "hx_sw_asset", "hx_assets_ip", "hx_assets_host"},
-      "…the other seven are built, certs + software + assets included")
+check(ro["ok"] and {b["name"] for b in ro["built"]} == {"hx_tags_asset", "hx_tags_kv", "hx_comp_asset", "hx_comp_check",
+                                                        "hx_comp_audit", "hx_certs_asset", "hx_sw_asset", "hx_assets_ip", "hx_assets_host"},
+      "…the other nine are built, certs + software + assets + compliance included")
 empty = os.path.join(TMP, "empty.db")
 sqlite3.connect(empty).execute("CREATE TABLE x (a)").connection.close()
 se = hx.status(empty)
-check(se["ok"] and se["missing"] == [] and len(se["skipped"]) == 10 and not se["optimized"],
+check(se["ok"] and se["missing"] == [] and len(se["skipped"]) == 12 and not se["optimized"],
       "a navi.db with none of the tables: everything skipped, nothing to do")
 check(not hx.status(os.path.join(TMP, "nope.db"))["ok"], "missing file → ok False")
 
@@ -218,8 +218,25 @@ check(rc["cancelled"] and not rc["ok"] and "hx_v_plugin" in names and "hx_v_asse
 check("unordered" in stat1(cdb).get("hx_v_plugin", ""), "after a cancel the finished vulns index still gets 'unordered'")
 check(any("cancelled" in ln for ln in clines), "a 'cancelled … rolled back' line")
 r3 = hx.optimize(cdb)
-check(r3["ok"] and {b["name"] for b in r3["built"]} == {"hx_v_asset", "hx_tags_asset", "hx_tags_kv", "hx_comp_asset", "hx_assets_ip", "hx_assets_host"},
+check(r3["ok"] and {b["name"] for b in r3["built"]} == {"hx_v_asset", "hx_tags_asset", "hx_tags_kv", "hx_comp_asset", "hx_comp_check",
+                                                        "hx_comp_audit", "hx_assets_ip", "hx_assets_host"},
       "re-run after a cancel builds only what's left")
+
+# ---- build 541: an hx_comp_asset from an older Ensemble (asset_uuid only) is rebuilt wider, in place
+up = os.path.join(TMP, "upgrade.db")
+make_db(up, n=500)
+c = sqlite3.connect(up); c.execute("CREATE INDEX hx_comp_asset ON compliance(asset_uuid)"); c.commit(); c.close()
+su = hx.status(up)
+ci = next(i for i in su["indexes"] if i["name"] == "hx_comp_asset")
+check(ci["outdated"] and not ci["exists"] and "hx_comp_asset" in su["missing"], "a one-column hx_comp_asset reads as outdated")
+ru = hx.optimize(up)
+c = sqlite3.connect(up)
+check(ru["ok"] and [r[2] for r in c.execute('PRAGMA index_info("hx_comp_asset")')] == ["asset_uuid", "status", "check_id"],
+      "…and Optimize rebuilds it with (asset_uuid, status, check_id)")
+plan = " ".join(r[3] for r in c.execute("EXPLAIN QUERY PLAN SELECT check_id, MAX(check_name), MAX(audit_file), COUNT(*), "
+                                         "COUNT(DISTINCT asset_uuid) FROM compliance GROUP BY check_id"))
+check("COVERING INDEX hx_comp_check" in plan, "Compliance Overview's control rollup reads hx_comp_check only (got %r)" % plan)
+c.close()
 
 # ---- refusals ------------------------------------------------------------------------------------
 rdb = os.path.join(TMP, "refuse.db")

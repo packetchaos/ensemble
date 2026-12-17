@@ -1,0 +1,217 @@
+<!DOCTYPE html>
+<html lang="en"><head>
+<meta charset="utf-8"/><meta name="viewport" content="width=device-width, initial-scale=1"/>
+<title>Configuration Priority — navi Ensemble</title>
+<link rel="stylesheet" href="/static/console.css"/>
+<style>
+.seclbl{font-family:var(--mono);font-size:10.5px;letter-spacing:.14em;text-transform:uppercase;color:var(--ink-3);margin:0 0 8px}
+.applink{color:var(--accent);text-decoration:none;font-weight:600}.applink:hover{text-decoration:underline}
+.setupcard{text-align:center;padding:26px 18px}.setupcard .big{font-size:15px;font-weight:700;margin-bottom:6px}
+.cpr{display:inline-block;min-width:38px;text-align:center;padding:1px 7px;border-radius:100px;font-family:var(--mono);font-weight:700;font-size:12px}
+.cpr.Critical{background:var(--crit-bg);color:var(--crit)}.cpr.High{background:var(--high-bg);color:var(--high)}
+.cpr.Medium{background:var(--med-bg);color:var(--med)}.cpr.Low{background:var(--panel-2);color:var(--ink-3)}
+.parts{display:inline-flex;height:10px;width:120px;border-radius:5px;overflow:hidden;background:var(--bg-2);border:1px solid var(--line);vertical-align:middle}
+.parts i{display:block;height:100%}
+.pI{background:var(--accent)}.pT{background:var(--crit)}.pE{background:var(--high)}.pB{background:var(--ok)}
+.legend span{display:inline-flex;align-items:center;gap:5px;margin-right:12px;font-size:11.5px;color:var(--ink-2)}
+.legend i{display:inline-block;width:10px;height:10px;border-radius:3px}
+.nm{max-width:360px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.tech{font-family:var(--mono);font-size:11px;background:var(--panel-2);border:1px solid var(--line);border-radius:100px;padding:1px 7px;margin:1px 3px 1px 0;display:inline-block;white-space:nowrap}
+.gatebar{background:var(--panel-2);border:1px solid var(--line);border-left:3px solid var(--warn);border-radius:8px;padding:9px 12px;font-size:12.5px;color:var(--ink-2);margin:2px 0 12px}
+.tagrow{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin:6px 0}
+.bench{display:grid;grid-template-columns:minmax(160px,260px) 1fr 1fr;gap:12px;align-items:center;margin:8px 0}
+.bench .track{background:var(--bg-2);border:1px solid var(--line);border-radius:6px;height:16px;overflow:hidden;position:relative}
+.bench .track b{position:absolute;right:6px;top:0;font-size:11px;font-family:var(--mono);line-height:16px;color:var(--ink)}
+.bench .bar{height:100%}
+.method td,.method th{font-size:12.5px}
+.snapmeta{font-size:12px;color:var(--ink-3);margin-top:6px}
+</style>
+</head><body>
+<div class="wrap">
+  <header class="top" id="app-header"></header>
+  <section class="card">
+    <div class="toolbar"><div><h2 style="margin:0">📐 Configuration Priority</h2>
+      <p class="sub" style="margin:2px 0 0">Every failed audit check gets a <b>Configuration Priority Rating</b> (CPR, 0–10) — like VPR for vulnerabilities: how bad the setting is, whether the attack it enables is being exploited, how exposed the asset is, and how much it matters. Fix the top of the list first.</p></div>
+      <span style="margin-left:auto;display:flex;gap:6px;align-items:center;flex-wrap:wrap">
+        <a class="btn ghost sm" href="/agents/compliance/page.html" title="Pass / fail / warning by control, framework and benchmark">⚖️ Compliance Overview →</a>
+        <button class="btn run sm" id="run" data-run>▶ Run</button></span></div>
+    <div id="flash" class="flash"></div>
+    <div id="snapMeta" class="snapmeta"></div>
+  </section>
+  <div id="body"></div>
+  <footer>Configuration Priority · read-only navi.db · audit results from <span class="mono">navi config update compliance</span> · threat from CISA KEV + CTID ATT&amp;CK→CVE</footer>
+</div>
+<script src="/static/brand.js"></script>
+<script src="/static/console.js"></script>
+<script>
+const API=agentApi('config_priority');
+const BANDS=['Critical','High','Medium','Low'];
+const SEVC={Critical:'crit',High:'high',Medium:'med',Low:'low'};
+let D=null, META={}, CACHED=false, STALE=false, WRITES=null, SEQ=0;
+const N=n=>(n==null?'—':Number(n).toLocaleString());
+const SC=()=>tagScope();
+const OFTAG=()=>SC()?' of this tag':'';
+function deepFor(f,asset){ const q=new URLSearchParams(); if(asset) q.set('asset',asset); if(f) q.set('f',f); return '/agents/compliance_asset/page.html'+(q.toString()?'?'+q.toString():''); }
+const cpr=(v,b)=>`<span class="cpr ${esc(b)}" title="${esc(b)}">${esc(Number(v).toFixed(1))}</span>`;
+function parts(p){ const w=k=>Math.max(0,(+p[k]||0)*10).toFixed(1)+'%';
+  const t=`Inherent ${(+p.inherent).toFixed(2)} · Threat ${(+p.threat).toFixed(2)} · Exposure ${(+p.exposure).toFixed(2)} · Business ${(+p.business).toFixed(2)} (points out of 10)`;
+  return `<span class="parts" title="${esc(t)}"><i class="pI" style="width:${w('inherent')}"></i><i class="pT" style="width:${w('threat')}"></i><i class="pE" style="width:${w('exposure')}"></i><i class="pB" style="width:${w('business')}"></i></span>`; }
+const LEGEND='<div class="legend" style="margin:0 0 6px"><span><i class="pI"></i>Inherent</span><span><i class="pT"></i>Threat</span><span><i class="pE"></i>Exposure</span><span><i class="pB"></i>Business</span></div>';
+const host=a=>esc(a.host||a.uuid)+(a.ip&&a.host&&a.host!==a.ip?' <span class="sub">'+esc(a.ip)+'</span>':'');
+
+/* ---- ▶ Run: one cached snapshot per navi.db (a tag view is its own cache). The build runs on
+   the job queue — leave the page and come back; opening the page only PEEKS, never computes. ---- */
+async function run(opts){ opts=opts||{}; const my=++SEQ, b=document.getElementById('run'); b.disabled=true;
+  flash('flash','<span class="spin"></span> '+(opts.force?'rebuilding…':'rating every failed check'+(SC()?' on the assets tagged '+esc(tagScopeLabel()):'')+'…'),'run');
+  let o; try{ o=await API.post('snapshot',{_nocache:true,force:!!opts.force}); }catch(e){ o={ok:false,error:e.message}; }
+  if(my!==SEQ) return;
+  if(!o||!o.ok){ b.disabled=false; flash('flash','✗ '+esc((o&&(o.error||o.message))||'failed'),'crit'); return; }
+  WRITES=o.writes||WRITES;
+  if(o.result){ b.disabled=false; flashClear('flash'); apply(o.result,!!o.cached,!!o.stale); return; }
+  if(o.building) await waitBuild(o.building,my);
+  if(my===SEQ) b.disabled=false;
+}
+async function waitBuild(bd,my){ const b=document.getElementById('run'); b.disabled=true; const t0=Date.now();
+  const msg=()=>flash('flash',`<span class="spin"></span> rating every failed check in the background${bd.started?' (started '+esc(String(bd.started).slice(11,19))+')':''} · ${hFmtDur((Date.now()-t0)/1000)} — <b>you can leave this page</b>; the result is kept on the server. <a href="/web/agent-runs.html">Runs log</a>`,'run');
+  msg();
+  while(true){
+    await new Promise(r=>setTimeout(r,1500)); if(my!==SEQ) return; msg();
+    let j=null; try{ const o=await jget('/api/jobs/'+encodeURIComponent(bd.job_id)); j=o&&o.job; }catch(e){}
+    if(my!==SEQ) return;
+    if(j&&j.status==='error'){ b.disabled=false; flash('flash','✗ build failed: '+esc(j.message||'error')+(D?' — still showing the previous run.':''),'crit'); return; }
+    if(!j||j.status==='done') break;
+  }
+  let o; try{ o=await API.post('snapshot',{_nocache:true,peek:true}); }catch(e){ o=null; }
+  if(my!==SEQ) return; b.disabled=false;
+  if(o&&o.result){ flashClear('flash'); WRITES=o.writes||WRITES; apply(o.result,false,!!o.stale); }
+  else if(o&&o.building) return waitBuild(o.building,my);
+  else flash('flash','⚠ the build finished but navi.db changed meanwhile — press ▶ Run again.','warn');
+}
+function apply(s,cached,stale){ const r=s.result||{};
+  if(!r.ok){ document.getElementById('body').innerHTML=`<section class="card"><div class="setupcard"><div class="big">📐 Nothing to rate yet</div><p class="sub">${esc(r.error||'no result')}</p></div></section>`; return; }
+  D=r; META=s.meta||{}; CACHED=cached; STALE=stale; render(); snapLine();
+  try{ hSnapBanner({at:META.built_at,cached:cached,detail:'navi.db unchanged since'}); }catch(e){}
+}
+function snapLine(){ const m=META||{}, t=v=>v?esc(String(v).replace('T',' ').slice(0,16)):'—';
+  document.getElementById('snapMeta').innerHTML=`${CACHED?'⚡ from cache · ':''}built <b>${t(m.built_at)}</b>${m.build_sec!=null?' in '+esc(m.build_sec)+'s':''}`
+    +(STALE?' · <span style="color:var(--high)">built on an earlier day — the KEV catalog may have moved</span>':'')+' · <a href="#" id="rebuild">↻ rebuild</a>';
+  document.getElementById('rebuild').onclick=e=>{ e.preventDefault(); run({force:true}); }; }
+
+function render(){
+  const k=D.kpi||{}, fb=k.findings_by_band||{}, ab=k.assets_by_band||{}, M=D.method||{}, th=M.threat||{}, mp=M.mapping||{};
+  const jump=(id,u)=>({href:'#'+id,u:u||'jump to it ↓'});
+  let h='';
+  h+='<section class="card" id="secGlance" data-nav="At a glance" data-nav-icon="📊"><h2 style="margin:0 0 2px;font-size:17px">📊 At a glance</h2>'
+    +'<p class="sub" style="margin:2px 0 0">'+(SC()?'Every number covers only the assets tagged <b>'+esc(tagScopeLabel())+'</b>; each asset\'s rating is the same as in the whole estate.':'Every failed check × asset in navi.db, rated 0–10. Bands match VPR: Critical ≥ 9 · High ≥ 7 · Medium ≥ 4.')+'</p><div id="glx"></div></section>';
+  // fix leverage
+  h+='<section class="card" id="secCtrl" data-nav="Fix leverage" data-nav-icon="🔧" style="margin-top:16px"><div class="toolbar"><div><h2 style="margin:0;font-size:17px">🔧 Fix leverage — controls to fix first'+esc(OFTAG())+'</h2>'
+    +'<p class="seclbl" style="margin:4px 0 0">ranked by the sum of CPR over every asset the control fails · one fix each · '+(k.failing_controls>(D.controls||[]).length?'top '+N((D.controls||[]).length)+' of '+N(k.failing_controls):N(k.failing_controls)+' failing')+'</p></div></div>'
+    +'<div style="overflow-x:auto"><table id="tCtrl" class="nocsv"><thead><tr><th>Control</th><th title="The control\'s own rating, asset-independent: inherent + threat, scaled to 0–10">Rating</th><th>Why · ATT&amp;CK</th><th>Assets</th><th>Max</th><th>Mean</th><th title="Sum of CPR over the assets it fails">Leverage</th></tr></thead><tbody></tbody></table></div></section>';
+  // findings
+  h+='<section class="card" id="secFind" data-nav="Top findings" data-nav-icon="🔥" style="margin-top:16px"><h2 style="margin:0;font-size:17px">🔥 Highest-rated findings'+esc(OFTAG())+'</h2>'
+    +'<p class="seclbl" style="margin:4px 0 6px">worst '+N((D.findings||[]).length)+' of '+N(k.failed)+' failed check × asset results</p>'+LEGEND
+    +'<div style="overflow-x:auto"><table id="tFind" class="nocsv"><thead><tr><th>CPR</th><th>Parts</th><th>Asset</th><th>Control</th><th>Exposure</th><th>Business</th><th>Technique</th></tr></thead><tbody></tbody></table></div></section>';
+  // assets
+  h+='<section class="card" id="secAssets" data-nav="Assets" data-nav-icon="🖥" style="margin-top:16px"><h2 style="margin:0;font-size:17px">🖥 Assets by worst rating'+esc(OFTAG())+'</h2>'
+    +'<p class="seclbl" style="margin:4px 0 6px">worst '+N((D.assets||[]).length)+' of '+N(k.failing_assets)+' failing assets · an asset\'s worst CPR is what Exposure Score\'s compliance factor and the Config Priority tag use</p>'
+    +'<div style="overflow-x:auto"><table id="tAssets" class="nocsv"><thead><tr><th>Asset</th><th>Worst</th><th>Failed</th><th>Worst control</th><th>Exposure</th><th>ACR</th><th></th></tr></thead><tbody></tbody></table></div></section>';
+  // benchmarks
+  const bm=D.benchmarks||[];
+  h+='<section class="card" id="secBench" data-nav="Benchmarks" data-nav-icon="📄" style="margin-top:16px"><h2 style="margin:0;font-size:17px">📄 Benchmarks — flat vs risk-weighted pass rate'+esc(OFTAG())+'</h2>'
+    +'<p class="sub" style="margin:4px 0 8px">Flat = passed ÷ (passed + failed). Risk-weighted = the same, with each check weighted by its control rating (XCCDF-style). Weighted <b>below</b> flat means the failures are the dangerous ones.</p>'
+    +(bm.length?'<div class="bench sub" style="margin:0"><span>Benchmark</span><span>Flat pass %</span><span>Risk-weighted pass %</span></div>'
+      +bm.map(b=>{ const bar=(v,c)=>`<div class="track"><div class="bar" style="width:${v==null?0:v}%;background:${c}"></div><b>${v==null?'—':esc(v)+'%'}</b></div>`;
+        const worse=b.weighted_pct!=null&&b.flat_pct!=null&&b.weighted_pct<b.flat_pct;
+        return `<div class="bench"><a class="applink nm" href="/agents/compliance_asset/page.html?audit=${encodeURIComponent(b.audit_file)}" title="${esc(b.audit_file)} · ${N(b.failed)} failed · ${N(b.passed)} passed">${esc(b.audit_file||'(none)')}</a>${bar(b.flat_pct,'var(--ok)')}${bar(b.weighted_pct,worse?'var(--crit)':'var(--ok)')}</div>`; }).join('')
+      :'<p class="sub">No benchmarks.</p>')+'</section>';
+  // techniques
+  h+='<section class="card" id="secTech" data-nav="ATT&CK" data-nav-icon="🎯" style="margin-top:16px"><h2 style="margin:0;font-size:17px">🎯 ATT&amp;CK techniques the failures enable'+esc(OFTAG())+'</h2>'
+    +'<p class="sub" style="margin:4px 0 8px">Threat starts at the technique\'s <b>baseline</b> prevalence and is lifted toward 1 by evidence: threat = baseline + (1 − baseline) × ('+esc((th.lift||{}).kev)+' × KEV + '+esc((th.lift||{}).estate)+' × open here). KEV = CISA KEV CVEs mapped to the technique (CTID; ransomware use counts twice); open here = a KEV finding mapped to it is <b>open in this navi.db</b>. The baseline is a floor — techniques misconfigurations enable are rarely CVE-driven, so KEV can raise them but never drag them down.</p>'
+    +'<div style="overflow-x:auto"><table id="tTech" class="nocsv"><thead><tr><th>Technique</th><th>Tactics</th><th>Threat</th><th>Baseline</th><th>KEV CVEs</th><th>Open KEV here</th><th>Controls</th><th>Failed results</th></tr></thead><tbody></tbody></table></div></section>';
+  // tag
+  h+=tagCard(ab);
+  // method
+  h+=methodCard(M);
+  document.getElementById('body').innerHTML=h;
+
+  const bandBar=o=>BANDS.map(b=>({label:b,value:o[b]||0,color:SEVC[b]}));
+  renderGlance('glx',[
+    {title:'Failed results', hero:Object.assign({v:N((fb.Critical||0)+(fb.High||0)),l:'Critical + High results',sev:(fb.Critical?'crit':fb.High?'high':'ok')},jump('secFind','highest-rated ↓')),
+     bar:bandBar(fb), chips:[{v:N(k.failed),l:'failed check × asset'},{v:k.mean_cpr==null?'—':k.mean_cpr,l:'mean CPR'},{v:N(k.warning),l:'warnings (not rated)',sev:'med'}]},
+    {title:'Assets', hero:Object.assign({v:N((ab.Critical||0)+(ab.High||0)),l:'assets with a Critical / High failure',sev:(ab.Critical?'crit':ab.High?'high':'ok')},jump('secAssets','worst first ↓')),
+     bar:bandBar(ab), chips:[{v:N(k.failing_assets),l:'failing assets'},Object.assign({v:N(k.crown_critical),l:'crown jewels rated Critical',sev:k.crown_critical?'crit':'none',zero:!k.crown_critical},jump('secAssets'))]},
+    {title:'Benchmarks', hero:Object.assign({v:k.weighted_pct==null?'—':k.weighted_pct+'%',l:'risk-weighted pass rate',sev:(k.weighted_pct!=null&&k.flat_pct!=null&&k.weighted_pct<k.flat_pct)?'high':'ok'},jump('secBench','flat vs weighted ↓')),
+     chips:[{v:k.flat_pct==null?'—':k.flat_pct+'%',l:'flat pass rate'},Object.assign({v:N(k.failing_controls),l:'failing controls',sev:'crit'},jump('secCtrl','fix leverage ↓')),{v:N(bm.length),l:'benchmarks'}]},
+    {title:'Threat', hero:Object.assign({v:N((D.techniques||[]).filter(t=>t.estate).length),l:'techniques with an open KEV here',sev:(D.techniques||[]).some(t=>t.estate)?'crit':'ok'},jump('secTech','ATT&CK ↓')),
+     chips:[{v:N(mp.referenced||0),l:'controls with ATT&CK refs'},{v:N(mp.inferred||0),l:'mapped by class'},{v:N(mp.none||0),l:'no technique',sev:mp.none?'med':'none'},
+            {v:th.kev_catalog||'—',l:'KEV catalog · '+(th.kev_source||'?'),t:N(th.kev_count)+' KEVs · source '+(th.kev_source||'?')}]}]);
+
+  hPaginate('tCtrl',D.controls||[],c=>`<tr><td class="nm" title="${esc(c.check_name)} · ${esc(c.audit_file)}"><a class="applink" href="${esc(deepFor('check:'+c.check_id))}" title="The assets failing this control, in Compliance Drill-down">${esc(c.check_name)}</a><div class="sub" style="font-size:11px">${esc(c.audit_file)}${c.level?' · Level '+esc(c.level):''}</div></td>`
+    +`<td>${cpr(c.rating,bandOf(c.rating))}</td><td style="max-width:260px"><div class="sub" style="font-size:12px">${esc(c.inherent_src)} · ${esc(c.mapping)}</div>`
+    +`${(c.techniques||[]).slice(0,3).map(t=>`<span class="tech" title="${esc(t.name)}">${esc(t.id)}</span>`).join('')}</td>`
+    +`<td class="mono">${N(c.failed)}</td><td>${cpr(c.max,bandOf(c.max))}</td><td class="mono">${esc(c.mean)}</td><td class="mono" style="font-weight:700">${N(c.leverage)}</td></tr>`,{cols:7});
+  hPaginate('tFind',D.findings||[],f=>`<tr><td>${cpr(f.cpr,f.band)}</td><td>${parts(f.parts||{})}</td><td title="${esc(f.uuid)}"><a class="applink" href="${esc(deepFor('',f.uuid))}">${esc(f.host)}</a></td>`
+    +`<td class="nm" title="${esc(f.check_name)} · ${esc(f.inherent_src)}">${esc(f.check_name)}</td><td class="sub">${esc(f.exposure||'—')}</td><td class="sub">${esc(f.business||'—')}</td>`
+    +`<td>${f.technique?'<span class="tech">'+esc(f.technique)+'</span>':'<span class="sub">—</span>'}</td></tr>`,{cols:7});
+  hPaginate('tAssets',D.assets||[],a=>`<tr><td title="${esc(a.uuid)}">${host(a)}</td><td>${cpr(a.cpr,a.band)}</td><td class="mono">${N(a.failed)}</td>`
+    +`<td class="nm" title="${esc((a.worst||{}).check_name)}">${esc((a.worst||{}).check_name||'')}</td><td class="sub">${esc(a.exposure||'—')}</td>`
+    +`<td class="mono">${a.crown?'👑 ':''}${esc(a.acr==null||a.acr===''?'—':a.acr)}</td><td><a class="applink" href="${esc(deepFor('',a.uuid))}" title="Compliance Drill-down for this asset">🔍</a> <a class="applink" href="/agents/argos/page.html?target=${encodeURIComponent(a.uuid)}" title="Asset Dossier">🔦</a></td></tr>`,{cols:7});
+  hPaginate('tTech',D.techniques||[],t=>`<tr><td><span class="tech">${esc(t.id)}</span> ${esc(t.name)}</td><td class="sub" style="font-size:12px">${esc((t.tactics||[]).join(', '))}</td>`
+    +`<td class="mono" style="font-weight:700">${esc(Number(t.threat).toFixed(2))}</td><td class="mono">${esc(t.baseline)}</td><td class="mono">${N(t.kev_hits)}${t.ransomware?' <span class="sub">('+N(t.ransomware)+' ransomware)</span>':''}</td>`
+    +`<td>${t.estate?'<b style="color:var(--crit)">yes</b>':'<span class="sub">no</span>'}</td><td class="mono">${N(t.controls)}</td><td class="mono">${N(t.findings)}</td></tr>`,{cols:8});
+  wireTag(); mountSectionNav();
+  setNavCount('secAssets',k.failing_assets||0); setNavCount('secCtrl',k.failing_controls||0);
+}
+function bandOf(v){ v=+v; return v>=9?'Critical':v>=7?'High':v>=4?'Medium':'Low'; }
+
+/* ---- Config Priority : <band> on assets by their WORST rating (gated; the set is read from the
+   saved run for the current navi.db, narrowed to the tag server-side — never from this page) ---- */
+function tagCard(ab){
+  const gate=(WRITES&&WRITES.reason)?'<div class="gatebar">🔒 Writes are gated — tags queue but won\'t apply until fixed: '+esc(WRITES.reason)+'</div>':'';
+  return '<section class="card" id="secTag" data-nav="Tag" data-nav-icon="🏷️" style="margin-top:16px"><h2 style="margin:0;font-size:17px">🏷️ Tag by band</h2>'
+    +'<p class="sub" style="margin:4px 0 8px">Tags <span class="mono">'+esc(tagCat('Config Priority'))+' : &lt;band&gt;</span> on each asset by its <b>worst</b> rating'+esc(tagScopeNote())+', so every specialist, dashboard and Automation Station can filter to it. Add-only; paged at 1,999 assets per navi job.</p>'+gate
+    +'<div class="tagrow">'+BANDS.map(b=>`<button class="btn sm tagb" data-band="${b}" ${ab[b]?'':'disabled'}>🏷️ ${b} · ${N(ab[b]||0)}</button>`).join('')
+    +`<button class="btn sm tagb" data-band="all">🏷️ Every band</button></div><div id="tagRes" class="flash"></div>`
+    +'<p class="sub" style="margin:6px 0 0">Applied tags land in the <a class="applink" href="/web/tags-log.html">Tagging log</a>.</p></section>';
+}
+function wireTag(){ document.querySelectorAll('#secTag .tagb').forEach(b=>b.onclick=()=>doTag(b)); }
+async function doTag(btn){ if(btn.disabled) return; await testRunStatus();
+  const band=btn.dataset.band, ab=(D.kpi||{}).assets_by_band||{}, n=band==='all'?BANDS.reduce((s,b)=>s+(ab[b]||0),0):(ab[band]||0);
+  if(!confirm(`Tag ${tagCat('Config Priority')} : ${band==='all'?'<its band>':band} on ${N(n)} asset(s)${tagScopeNote()}?\n\nThe set is re-read on the server from this run's saved ratings.`
+    +((WRITES&&WRITES.enabled)?'':'\n\nWrites are gated (NAVI_ALLOW_WRITES not set) — the jobs queue but are blocked.'))) return;
+  btn.disabled=true; flash('tagRes','<span class="spin"></span> queueing tag jobs…','run');
+  let o; try{ o=await API.post('tag',{confirm:true,band}); }catch(e){ o={ok:false,error:e.message}; }
+  btn.disabled=false;
+  if(o&&o.ok) flash('tagRes','✓ '+esc(o.message||'queued')+(o.write_gate_reason?' — gated: '+esc(o.write_gate_reason):' · track in the <a href="/web/tags-log.html">Tagging log</a>'),o.write_gate_reason?'warn':'ok');
+  else flash('tagRes','✗ '+esc((o&&(o.error||o.message))||'failed'),'crit');
+}
+
+function methodCard(M){ const P=M.points||{}, th=M.threat||{};
+  return '<section class="card method" id="secHow" data-nav="How it works" data-nav-icon="🧮" style="margin-top:16px"><h2 style="margin:0;font-size:17px">🧮 How the rating works</h2>'
+    +'<p class="sub" style="margin:4px 0 8px">CPR = <b>inherent</b> (≤ '+esc(P.inherent)+') + <b>threat</b> (≤ '+esc(P.threat)+') + <b>exposure</b> (≤ '+esc(P.exposure)+') + <b>business</b> (≤ '+esc(P.business)+') = 0–10. Every part is shown on each finding.</p>'
+    +'<ul class="sub" style="margin:0 0 10px;padding-left:18px;line-height:1.6">'
+    +'<li><b>Inherent</b> — DISA STIG severity when the audit carries it (CAT I '+esc((M.cat||{}).I)+' · II '+esc((M.cat||{}).II)+' · III '+esc((M.cat||{}).III)+'), else the control\'s class below — in the spirit of NIST IR 7502 (CCSS).</li>'
+    +'<li><b>Threat</b> — the ATT&amp;CK techniques the failure enables: the audit\'s own ATTACK references when present, else the class\'s. Each technique starts at its baseline prevalence (<span class="mono">'+esc(th.weights_source||'built-in')+'</span> — put your own threat intel there) and is lifted toward 1 by CISA KEV CVEs mapped to it ('+N(th.ctid_cves)+' CVEs in the CTID mapping · KEV '+esc(th.kev_catalog||'?')+', '+esc(th.kev_source||'?')+') and an open KEV finding mapped to it in this navi.db ('+N(th.estate_kev_cves)+' open KEV CVEs). Threat is technique-level: no public feed scores individual misconfigurations.</li>'
+    +'<li><b>Exposure</b> — attack-path target or an internet / external / DMZ tag (full), attack-path entry (0.8), an open KEV finding (0.7), an open critical finding (0.4).</li>'
+    +'<li><b>Business</b> — crown jewel ('+esc(M.crown||'')+') full marks, else ACR ÷ 10; no ACR counts as half.</li>'
+    +'<li><b>Not rated</b> — WARNING results (manual review) and passed checks. Warnings are counted on the glance.</li></ul>'
+    +'<div style="overflow-x:auto"><table class="nocsv"><thead><tr><th>Control class</th><th>Inherent</th><th>Techniques</th></tr></thead><tbody>'
+    +(M.classes||[]).map(c=>`<tr><td>${esc(c.label)}</td><td class="mono">${esc(c.inherent)}</td><td>${(c.techniques||[]).map(t=>'<span class="tech">'+esc(t)+'</span>').join('')||'<span class="sub">—</span>'}</td></tr>`).join('')
+    +'</tbody></table></div></section>';
+}
+
+document.getElementById('run').onclick=()=>run();
+mountAgentHeader({id:'config_priority',icon:'📐',name:'Configuration Priority',sub:'Configuration Priority · which failed check to fix first'});
+mountTagScope({agent:'config_priority', note:'ratings, fix leverage and benchmarks are rebuilt over this tag\'s audit results; each asset\'s own rating is the same as in the whole estate'});
+try{ hMailAuto(); }catch(e){}
+jget('/api/health').then(h=>{ WRITES=WRITES||{enabled:!!h.writes_enabled}; }).catch(()=>{});
+/* NO auto-run. Opening the page PEEKS: the cached run renders at once, or a build still running
+   is re-attached. Peek never computes. */
+document.getElementById('body').innerHTML='<section class="card"><div class="setupcard"><div class="big">📐 Press ▶ Run</div><p class="sub">Rates every failed audit check'+(tagScope()?' on the assets tagged <b>'+esc(tagScopeLabel())+'</b>':' in navi.db')+' 0–10 — severity, ATT&amp;CK threat, exposure and criticality — and ranks the controls to fix first. It builds in the background (you can leave the page) and reopens instantly until navi.db changes.</p></div></section>';
+(async()=>{ const my=++SEQ; let o; try{ o=await API.post('snapshot',{_nocache:true,peek:true}); }catch(e){ return; }
+  if(my!==SEQ||!o) return; WRITES=o.writes||WRITES;
+  if(o.result) apply(o.result,true,!!o.stale);
+  if(o.building) waitBuild(o.building,my);
+})();
+</script>
+</body></html>

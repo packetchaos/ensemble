@@ -495,11 +495,21 @@ def overview(path=None, scope=None, scores=None, kev_catalog=None) -> dict:
     ref = "MAX(reference)" if "reference" in cc else "''"
     info = "MAX(substr(info,1,400))" if "info" in cc else "''"
 
-    # 1) one profile per control (audit file + check id + name)
+    # 1) one profile per control (audit file + check id + name). Two steps: the distinct controls
+    #    from the narrow covering index (hx_comp_audit, ⚡ Optimize), then ONE row per control for
+    #    its reference / info text. A single GROUP BY with MAX(reference) makes SQLite walk the
+    #    index and read every wide table row at random (measured cold, 800k rows: 4.7 s → 0.1 s).
     checks, idx = [], {}
-    for r in db.iter(f"SELECT {af} af, {cid} cid, check_name nm, {ref} ref, {info} inf FROM compliance "
-                     f"WHERE 1=1{ssql} GROUP BY {af}, {cid}, check_name", sargs, path=path):
-        key = (r.get("af") or "", r.get("cid") or "", r.get("nm") or "")
+    raw = [(r.get("af"), r.get("cid"), r.get("nm")) for r in db.iter(
+        f"SELECT {af} af, {cid} cid, check_name nm FROM compliance WHERE 1=1{ssql} "
+        f"GROUP BY {af}, {cid}, check_name", sargs, path=path)]
+    # `IS ?` matches NULLs and still uses the index (COALESCE(col,'')=? would not)
+    one = (f"SELECT {ref.replace('MAX(', '(')} ref, {info.replace('MAX(', '(')} inf FROM compliance "
+           f"WHERE {af} IS ? AND {cid} IS ? AND check_name IS ? LIMIT 1")
+    for rk in raw:
+        key = (rk[0] or "", rk[1] or "", rk[2] or "")
+        rr = db.query(one, rk, path=path)
+        r = rr[0] if rr else {}
         p = profile_check(key[2], r.get("inf") or "", r.get("ref") or "", thr)
         p.update({"audit_file": key[0], "check_id": key[1], "check_name": key[2],
                   "passed": 0, "failed": 0, "warning": 0, "sum": 0.0, "max": 0.0,
