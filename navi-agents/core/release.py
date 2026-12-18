@@ -28,6 +28,7 @@ recorded per hound (item["budget"] = {hits, kinds, first}) and totalled in state
 from core.errors import swallowed as _swallowed  # no silent excepts
 import json
 import os
+import re
 import threading
 import time
 
@@ -421,7 +422,14 @@ def _run_page(rid, r, approve, started_ms=0):
 
 
 # snapshot hounds → the file prefix their snapcache uses in CACHE_DIR (On the Scent reads them)
-SNAP_PREFIX = {"fused_score": "fused", "exproute": "exproute", "sla": "sla"}
+SNAP_PREFIX = {"fused_score": "fused", "exproute": "exproute", "sla": "sla", "config_priority": "config_priority"}
+
+
+def snap_name_ok(agent, n):
+    """`n` is one of `agent`'s whole-estate snapshot files: '<prefix>_<16-hex key>.json.gz' exactly —
+    so 'config_priority' never picks up 'config_priority_tag_…' / 'config_priority_scores_…' (546)."""
+    pre = SNAP_PREFIX.get(agent)
+    return bool(pre) and re.fullmatch(re.escape(pre) + r"_[0-9a-f]{16}\.json\.gz", n or "") is not None
 
 
 def snap_file(agent, snap):
@@ -432,7 +440,7 @@ def snap_file(agent, snap):
     if not pre or not isinstance(m, dict) or not m.get("built_at"):
         return None
     try:
-        names = [n for n in os.listdir(snapcache.CACHE_DIR) if n.startswith(pre + "_") and n.endswith(".json.gz")]
+        names = [n for n in os.listdir(snapcache.CACHE_DIR) if snap_name_ok(agent, n)]
     except OSError:
         return None
     import gzip

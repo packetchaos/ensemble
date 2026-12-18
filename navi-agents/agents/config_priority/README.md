@@ -27,7 +27,8 @@ Bands match VPR: **Critical ≥ 9 · High ≥ 7 · Medium ≥ 4 · Low** below.
 ## Actions
 
 - `snapshot`: the cached rollup per navi.db (whole estate, or one tag's assets in a second cache). `{peek:true}` never computes; `{force:true}` rebuilds. Builds run on the job queue. A whole-estate build saves `{uuid: worst CPR}` for Exposure Score and tagging.
-- `load` / `run`: the same rollup, synchronously (MCP server, Run the Ensemble).
+- `load` / `run`: the same rollup, synchronously (MCP server); saves the score map.
+- **Run the Ensemble** (and its Automation Station schedule) builds the snapshot after Compliance Overview and before Exposure Score, and the Ensemble Report shows the Critical / High count. It never tags on its own: the Automation Station lists it as excluded from automatic tags; tag by band from this page.
 - `tag`: gated. `{band, confirm:true}` reads the asset set from the saved map for the current navi.db, narrowed to the tag in a tag view. It is never read from the browser.
 
 ## Tuning the threat model

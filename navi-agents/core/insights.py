@@ -504,7 +504,7 @@ from core import pagecache as _pc, snapcache as _snapcache
 
 SCENT = _snapcache.Snapshots("scent", version=1)
 INLINE_MAX_GZ = int(_os.environ.get("NAVI_SCENT_INLINE_MAX", str(4 * 1024 * 1024)))   # cached inputs above this (gz) → job queue
-SNAP_AGENTS = ("fused_score", "exproute", "sla")
+SNAP_AGENTS = ("fused_score", "exproute", "sla", "config_priority")
 _ROOT = _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__)))
 _MAN = None
 
@@ -626,14 +626,13 @@ def _scan_snaps(missing, db_path, cur):
     except OSError:
         return out
     for a in missing:
-        pre = release.SNAP_PREFIX.get(a)
         best = None
         for n in names:
-            if not (n.startswith(pre + "_") and n.endswith(".json.gz")):
+            if not release.snap_name_ok(a, n):
                 continue
             s = _read_gz(_cache_file(n)) or {}
             m = s.get("meta") or {}
-            if a == "fused_score":
+            if a in ("fused_score", "config_priority"):       # matched on the current navi.db signature
                 ok = m.get("sig") == cur
             else:
                 ok = m.get("db") == me and not (a == "sla" and (m.get("view") or {}).get("tag_key"))
@@ -825,7 +824,10 @@ def scent_digest(db_path=None):
     expr = S.get("exproute") or {}
     sla = (S.get("sla") or {}).get("result") or {}
     have = {a: bool(E.get(a)) for a in recipes}
-    have.update({"fused_score": bool(fk), "exproute": bool(expr.get("map")), "sla": bool(sla)})
+    cpr = (S.get("config_priority") or {}).get("result") or {}
+    cprk = cpr.get("kpi") or {}
+    have.update({"fused_score": bool(fk), "exproute": bool(expr.get("map")), "sla": bool(sla),
+                 "config_priority": bool(cprk)})
 
     stats = {a: (snap_pin.get(a) or {}).get("st") for a in refs if a in snap_pin}
     fp = _fingerprint(metas, stats, cur, (rec or {}).get("id"))
@@ -943,6 +945,10 @@ def scent_digest(db_path=None):
         footprint.append(fpr("eol", "EOL / unsupported", eolm.get("eol_assets", 0), eolm.get("crown_assets"), "secProd"))
     if have["compliance"] and comp.get("available", True):
         footprint.append(fpr("compliance", "Failing audit controls", comp_fail_assets, None, "secCtrl"))
+    if have["config_priority"]:
+        _ab = cprk.get("assets_by_band") or {}
+        footprint.append(fpr("config_priority", "Critical / High config priority (CPR ≥ 7)",
+                             int(_ab.get("Critical") or 0) + int(_ab.get("High") or 0), None, ""))
     if have["identity"]:
         footprint.append(fpr("identity", "Identity exposure", idm.get("identity_hosts", 0), None, "secIds"))
     if have["ai"]:

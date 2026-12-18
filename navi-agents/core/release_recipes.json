@@ -14,6 +14,7 @@
     {"agent": "customapp", "label": "Custom App Discovery", "kind": "page", "steps": ["runCapp"], "requests": [{"agent": "customapp", "action": "run", "body": {}}], "rate_s_per_mrow": 4, "min_s": 1},
     {"agent": "was", "label": "Web App Report", "kind": "page", "steps": ["refresh"], "requests": [{"agent": "was", "action": "overview", "body": {}}, {"agent": "was", "action": "tag_plan", "body": {}}], "rate_s_per_mrow": 1, "min_s": 1},
     {"agent": "compliance", "label": "Compliance Overview", "kind": "page", "steps": ["refresh"], "requests": [{"agent": "compliance", "action": "overview", "body": {}}], "rate_s_per_mrow": 2, "min_s": 1},
+    {"agent": "config_priority", "label": "Configuration Priority", "kind": "snapshot", "action": "snapshot", "body": {}, "rate_s_per_mrow": 3, "min_s": 1},
     {"agent": "attackpath", "label": "Attack Paths", "kind": "page", "steps": ["run"], "requests": [{"agent": "attackpath", "action": "run", "body": {"crown_acr": 7}}], "rate_s_per_mrow": 6, "min_s": 2},
     {"agent": "scan_eval", "label": "Scan Health", "kind": "page", "steps": ["run"], "requests": [{"agent": "scan_eval", "action": "run", "body": {}}], "rate_s_per_mrow": 2, "min_s": 1},
     {"agent": "agentgroup", "label": "Agent Group Sync", "kind": "live"},
