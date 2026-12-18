@@ -71,9 +71,14 @@ Tenable VM / Tenable One ──navi sync──▶ navi.db (local SQLite)
 - **Finds the gaps:** Scan Health, Ownership, Asset Classification, IoT Discovery, End of Life,
   Certificates, Post-Quantum, AI Inventory and Identity Inventory.
 - **Prioritizes the fix:** CISA KEV due dates, Attack Paths choke points, SLA Tracker and Criticality
-  Calibration.
+  Calibration. Recast & Accept shows every accepted-risk and recast rule, what it covers and when it
+  expires, and drafts new ones from plain English.
+- **Compliance:** Compliance Overview and Drill-down, Audit Authoring, and Configuration Priority, a
+  VPR-style 0–10 rating for every failed audit check (control severity, ATT&CK threat lifted by CISA KEV,
+  exposure and criticality) that also feeds Exposure Score.
 - **Acts safely:** tags and ACR go back to Tenable only after a preview and a confirmation. Automation
-  Station keeps everything current on a schedule once you arm it.
+  Station keeps everything current on a schedule once you arm it. Scan Confirmation proves a fix with
+  Tenable's own scan and gives one verdict per asset and plugin (launching is triple-gated).
 - **Run the Ensemble** runs every specialist in the background (reads only), so each page is ready when you
   open it. The **Ensemble Report** summarises them all.
 
@@ -99,13 +104,13 @@ Grouped by mission. Nine "heroes" carry a codename; everyone else goes by their 
 | Exploited Now | Laelaps · CISA KEV, Fenrir · Attack Paths, MITRE ATT&CK Map, Exposure Score |
 | Asset Truth | Linnaeus · Asset Classification, Charon · End of Life, Identity Inventory, Software Inventory, Custom App Discovery, Asset Dossier |
 | Coverage | Scan Health, Agent Group Sync |
-| Ownership & SLA | Ownership, Exposure Routes, SLA Tracker, Criticality Calibration, Notify & Report |
+| Ownership & SLA | Ownership, Exposure Routes, SLA Tracker, Criticality Calibration, Recast & Accept, Notify & Report |
 | Crypto & Certificates | Certania · Certificates, Heimdall · Post-Quantum |
 | OT, IoT & Unmanaged | Argos · IoT Discovery |
 | AI Exposure | Pythia · AI Inventory |
 | Web Apps | Arachne · Web App Report, Web App Dossier |
-| Compliance | Compliance Overview, Compliance Drill-down, Audit Authoring |
-| Platform | Ensemble Report, Automation Station, Remote Remediation, Tag Removal, Alerts, Dashboard Builder, MCP Routing Reference |
+| Compliance | Compliance Overview, Configuration Priority, Compliance Drill-down, Audit Authoring |
+| Platform | Ensemble Report, Automation Station, Remote Remediation, Scan Confirmation, Tag Removal, Alerts, Dashboard Builder, MCP Routing Reference |
 | Explorer | Assets, Vulnerabilities, Plugins, Routes, Paths, Software (with a zero-day lookup), Tags, Fixed, Compliance, Web Apps, and Advanced search |
 
 ## Network and data flows
