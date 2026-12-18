@@ -2870,6 +2870,7 @@ function recastDialog(p){
 const _ARH={}; let _ARH_N=0;
 function auditRuleLink(payload, label){
   const k='arh'+(++_ARH_N); _ARH[k]=Object.assign({}, payload||{});
+  if(_ARH_N>5000) delete _ARH['arh'+(_ARH_N-5000)];   /* pages re-render: keep the newest 5,000 (build 546) */
   return `<a href="/agents/recast/page.html" class="applink arh" data-arh="${k}" title="Accept this compliance result or change it with a Tenable rule — previewed and confirmed here, recorded in the Recast log" style="font-size:11.5px;white-space:nowrap">${esc(label||'⚖ Accept / Change result')}</a>`;
 }
 document.addEventListener('click', e=>{ const a=e.target&&e.target.closest&&e.target.closest('[data-arh]'); if(!a) return;
@@ -2880,7 +2881,10 @@ function auditRuleDialog(p){
   let ov=document.getElementById('arDlg'); if(ov) ov.remove();
   ov=document.createElement('div'); ov.id='arDlg';
   ov.style.cssText='position:fixed;inset:0;z-index:10000;background:rgba(5,6,15,.6);display:flex;align-items:flex-start;justify-content:center;overflow:auto;padding:6vh 12px';
-  const hostKey=as?(as.ip||as.hostname||''):'';
+  /* "this host only": Tenable host-audit rules match by IP / name, and an IP can be shared (NAT, DHCP,
+     overlapping ranges) — so the rule needs BOTH the IP and the name when navi.db has both, and the
+     preview warns when it still covers more than one asset (build 546) */
+  const hostKeys=as?[as.ip,as.hostname].map(x=>String(x||'').trim()).filter(Boolean):[]; const hostKey=hostKeys.join(' + ');
   const hostTxt=as?esc(as.hostname||as.ip||as.uuid)+(as.hostname&&as.ip?' <span class="sub">'+esc(as.ip)+'</span>':''):'';
   const exp=new Date(Date.now()+90*864e5).toISOString().slice(0,10);
   const F='padding:7px 9px;border-radius:7px;background:var(--bg-2,var(--panel-2));color:var(--ink);border:1px solid var(--line);font:inherit;font-size:12.5px';
@@ -2894,7 +2898,7 @@ function auditRuleDialog(p){
       <label class="sub" style="display:flex;flex-direction:column;gap:4px;display:none" id="arResL">New result
         <select id="arRes" style="${F}"><option>PASSED</option><option>WARNING</option><option>FAILED</option></select></label>
       <label class="sub" style="display:flex;flex-direction:column;gap:4px">Covers
-        <select id="arScope" style="${F}">${as&&hostKey?'<option value="host">this host only</option>':''}<option value="all">every host running this check${p.failed?' ('+Number(p.failed).toLocaleString()+' failing)':''}</option></select></label>
+        <select id="arScope" style="${F}">${as&&hostKey?'<option value="host">this host only ('+esc(hostKey)+')</option>':''}<option value="all">every host running this check${p.failed?' ('+Number(p.failed).toLocaleString()+' failing)':''}</option></select></label>
       <label class="sub" style="display:flex;flex-direction:column;gap:4px">Expires
         <input id="arExpD" type="date" value="${exp}" style="${F}"></label>
     </div>
@@ -2912,7 +2916,7 @@ function auditRuleDialog(p){
   ov.addEventListener('click',e=>{ if(e.target===ov) close(); }); $('arX').onclick=close;
   const draft=()=>{ const a=$('arAct').value, t={audit_name:nm};
     if(af) t.audit_file=af;
-    if($('arScope').value==='host'&&hostKey) t.hosts=[hostKey];
+    if($('arScope').value==='host'&&hostKeys.length) t.hosts=hostKeys.slice();
     return {resource_type:'HOST_AUDIT', action:a, compliance_result:a==='CHANGE_RESULT'?$('arRes').value:null,
       expires_at:$('arExpD').value||null, comment:$('arWhy').value.trim(), target:t,
       origin:(src||'a compliance check')+' · compliance', description:'Created by navi Ensemble · '+(src||'compliance')}; };
@@ -2927,8 +2931,11 @@ function auditRuleDialog(p){
     PV=o; $('arCond').textContent=(o.conditions||[]).join('\n');
     if((o.problems||[]).length){ flash($('arMsg'),'✗ '+o.problems.map(esc).join('<br>'),'crit'); $('arGo').disabled=true; return; }
     const im=o.impact||{}, N=n=>Number(n||0).toLocaleString();
-    flash($('arMsg'),(im.ok?'Covers <b>'+N(im.findings)+'</b> audit result(s) on <b>'+N(im.assets)+'</b> asset(s) in navi.db — <b>'+N(im.failed)+'</b> failing today.':esc(im.reason||''))+' Review, then ⚖ Create rule.','ok');
-    $('arGo').disabled=false; };
+    const multi=im.ok&&$('arScope').value==='host'&&Number(im.assets)>1, none=im.ok&&!Number(im.findings);
+    flash($('arMsg'),(im.ok?'Covers <b>'+N(im.findings)+'</b> audit result(s) on <b>'+N(im.assets)+'</b> asset(s) in navi.db — <b>'+N(im.failed)+'</b> failing today.':esc(im.reason||''))
+      +(multi?' <b>⚠ More than one asset matches this host\'s IP + name</b> — the rule will cover every one of them, now and in later scans.':'')
+      +(none?' <b>⚠ It covers nothing in navi.db</b> — check the audit file / check name before creating it.':' Review, then ⚖ Create rule.'),(multi||none)?'warn':'ok');
+    $('arGo').disabled=!!none; };
   $('arGo').onclick=async()=>{ if(!PV) return; const s=PV.spec||{}, im=PV.impact||{}, d=draft();
     let writes=true, why=''; try{ const h=await jget('/api/health'); writes=h.recast_enabled!=null?!!h.recast_enabled:!!h.writes_enabled; why=h.recast_gate_reason||h.write_gate_reason||''; }catch(_){}
     if(!confirm('Create this '+(s.action==='CHANGE_RESULT'?'Change result → '+s.compliance_result:'Accept result')+' rule in Tenable VM?\n\n'+s.rule_name

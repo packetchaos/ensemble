@@ -18,3 +18,6 @@ __pycache__/
 
 # crest source images (~36 MB of webp) — kept out of the repo
 navi-agents/tools/hound_pages/crest_sources/
+/Claude outputs/
+/Claude outputs/config_priority.py
+/Claude outputs/page.html

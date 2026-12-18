@@ -84,6 +84,8 @@ SNAP_FWV = _snap.Snapshots("compliance_fwv", version=2, keep=24)
 
 
 def _cached(store, extra, build, label, p):
+    from core import recast as _rc
+    extra = {**extra, "ar": _rc.audit_epoch()}    # an expiring compliance rule is a new board (546)
     st = store.state(extra=extra)
     snap, bld = st["snap"], st["building"]
     if snap and not p.get("force"):
@@ -104,7 +106,8 @@ def _fw_build():
     try:
         fws = res.get("frameworks") or []
         if fws:
-            ex = {"fw": fws[0]["framework"]}
+            from core import recast as _rc
+            ex = {"fw": fws[0]["framework"], "ar": _rc.audit_epoch()}
             if not SNAP_FWV.state(extra=ex)["snap"]:
                 SNAP_FWV.build(lambda: _c.framework_view(fws[0]["framework"]), extra=ex)
     except Exception as _e:

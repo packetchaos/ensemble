@@ -378,7 +378,7 @@ def expand(sql, scope=None, path=None):
             if not pids:
                 return f"({x})"
             full = f"({a}plugin_id IN ({','.join(lit(p) for p in pids)}) OR {x})"
-            tok = f"__KEVLIST{len(folded)}__"
+            tok = f"\x00KEVLIST{len(folded)}\x00"      # can't be typed, or appear in a rule literal
             folded[tok] = (full, f"({a}plugin_id IN (/* {len(pids):,} plugin ids naming a CISA KEV CVE — "
                                  f"{f['kev_src']} */) OR {x})")
             return tok
@@ -413,7 +413,7 @@ def expand(sql, scope=None, path=None):
     if re.search(r"\bcompliance\b", out, re.I) and re.search(r"upper\(\s*(\w+\.)?status\s*\)", out, re.I):
         try:
             from core import compliance as _comp
-            eff = _comp.effective(out, path)
+            eff = _comp.effective(out, path, aliases=_comp.compliance_aliases(out))
             if eff != out:
                 out = eff
                 use("effective_compliance")

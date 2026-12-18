@@ -25,6 +25,15 @@
 .bench .bar{height:100%}
 .method td,.method th{font-size:12.5px}
 .snapmeta{font-size:12px;color:var(--ink-3);margin-top:6px}
+/* the math behind a number — hover / focus shows it, click pins it (build 544) */
+.mathcell{cursor:help;border-bottom:1px dotted var(--ink-3);display:inline-block;line-height:1.5;outline:none}
+.mathcell:focus-visible{box-shadow:0 0 0 2px var(--accent);border-radius:6px}
+#mathTip{position:fixed;z-index:9000;display:none;width:min(600px,calc(100vw - 24px));background:var(--panel,#1b1b2c);color:var(--ink);
+  border:1px solid var(--line);border-left:3px solid var(--accent);border-radius:10px;box-shadow:0 14px 40px rgba(0,0,0,.35);padding:10px 12px;font-size:12.5px;line-height:1.45}
+#mathTip h4{margin:0 0 6px;font-size:13px}#mathTip .f{font-family:var(--mono);font-size:11.5px;color:var(--ink-2);margin:0 0 6px}
+#mathTip table{border-collapse:collapse;width:100%}#mathTip td{padding:3px 6px 3px 0;vertical-align:top;border-top:1px solid var(--line)}
+#mathTip td.n{font-family:var(--mono);font-size:11.5px;text-align:right;white-space:nowrap}#mathTip td:first-child{white-space:nowrap;font-weight:600}#mathTip td.why{width:100%}#mathTip tr.t td{font-weight:700;border-top:2px solid var(--line)}
+#mathTip .why{color:var(--ink-3);font-size:11.5px}#mathTip .pin{color:var(--ink-3);font-size:11px;margin-top:6px}
 </style>
 </head><body>
 <div class="wrap">
@@ -105,7 +114,7 @@ function render(){
     +'<p class="sub" style="margin:2px 0 0">'+(SC()?'Every number covers only the assets tagged <b>'+esc(tagScopeLabel())+'</b>; each asset\'s rating is the same as in the whole estate.':'Every failed check × asset in navi.db, rated 0–10. Bands match VPR: Critical ≥ 9 · High ≥ 7 · Medium ≥ 4.')+'</p><div id="glx"></div></section>';
   // fix leverage
   h+='<section class="card" id="secCtrl" data-nav="Fix leverage" data-nav-icon="🔧" style="margin-top:16px"><div class="toolbar"><div><h2 style="margin:0;font-size:17px">🔧 Fix leverage — controls to fix first'+esc(OFTAG())+'</h2>'
-    +'<p class="seclbl" style="margin:4px 0 0">ranked by the sum of CPR over every asset the control fails · one fix each · '+(k.failing_controls>(D.controls||[]).length?'top '+N((D.controls||[]).length)+' of '+N(k.failing_controls):N(k.failing_controls)+' failing')+'</p></div></div>'
+    +'<p class="seclbl" style="margin:4px 0 0">ranked by the sum of CPR over every asset the control fails · one fix each · hover any number for its math · '+(k.failing_controls>(D.controls||[]).length?'top '+N((D.controls||[]).length)+' of '+N(k.failing_controls):N(k.failing_controls)+' failing')+'</p></div></div>'
     +'<div style="overflow-x:auto"><table id="tCtrl" class="nocsv"><thead><tr><th>Control</th><th title="The control\'s own rating, asset-independent: inherent + threat, scaled to 0–10">Rating</th><th>Why · ATT&amp;CK</th><th>Assets</th><th>Max</th><th>Mean</th><th title="Sum of CPR over the assets it fails">Leverage</th><th title="Accept or change the result of this control with a Tenable rule">⚖</th></tr></thead><tbody></tbody></table></div></section>';
   // findings
   h+='<section class="card" id="secFind" data-nav="Top findings" data-nav-icon="🔥" style="margin-top:16px"><h2 style="margin:0;font-size:17px">🔥 Highest-rated findings'+esc(OFTAG())+'</h2>'
@@ -148,11 +157,12 @@ function render(){
             {v:th.kev_catalog||'—',l:'KEV catalog · '+(th.kev_source||'?'),t:N(th.kev_count)+' KEVs · source '+(th.kev_source||'?')}]}]);
 
   hPaginate('tCtrl',D.controls||[],c=>`<tr><td class="nm" title="${esc(c.check_name)} · ${esc(c.audit_file)}"><a class="applink" href="${esc(deepFor('check:'+c.check_id))}" title="The assets failing this control, in Compliance Drill-down">${esc(c.check_name)}</a><div class="sub" style="font-size:11px">${esc(c.audit_file)}${c.level?' · Level '+esc(c.level):''}</div></td>`
-    +`<td>${cpr(c.rating,bandOf(c.rating))}</td><td style="max-width:260px"><div class="sub" style="font-size:12px">${esc(c.inherent_src)} · ${esc(c.mapping)}</div>`
+    +`<td>${mathCell('ctl:'+D.controls.indexOf(c)+':rating',cpr(c.rating,bandOf(c.rating)))}</td><td style="max-width:260px"><div class="sub" style="font-size:12px">${esc(c.inherent_src)} · ${esc(c.mapping)}</div>`
     +`${(c.techniques||[]).slice(0,3).map(t=>`<span class="tech" title="${esc(t.name)}">${esc(t.id)}</span>`).join('')}</td>`
-    +`<td class="mono">${N(c.failed)}</td><td>${cpr(c.max,bandOf(c.max))}</td><td class="mono">${esc(c.mean)}</td><td class="mono" style="font-weight:700">${N(c.leverage)}</td>`
+    +`<td class="mono">${N(c.failed)}</td><td>${mathCell('ctl:'+D.controls.indexOf(c)+':max',cpr(c.max,bandOf(c.max)))}</td>`
+    +`<td class="mono">${mathCell('ctl:'+D.controls.indexOf(c)+':mean',f1(c.mean))}</td><td class="mono" style="font-weight:700">${mathCell('ctl:'+D.controls.indexOf(c)+':leverage',N(c.leverage))}</td>`
     +`<td>${auditRuleLink({audit_file:c.audit_file,check_name:c.check_name,check_id:c.check_id,failed:c.failed,source:'Configuration Priority'},'⚖')}</td></tr>`,{cols:8});
-  hPaginate('tFind',D.findings||[],f=>`<tr><td>${cpr(f.cpr,f.band)}</td><td>${parts(f.parts||{})}</td><td title="${esc(f.uuid)}"><a class="applink" href="${esc(deepFor('',f.uuid))}">${esc(f.host)}</a></td>`
+  hPaginate('tFind',D.findings||[],f=>`<tr><td>${mathCell('fnd:'+D.findings.indexOf(f),cpr(f.cpr,f.band))}</td><td>${parts(f.parts||{})}</td><td title="${esc(f.uuid)}"><a class="applink" href="${esc(deepFor('',f.uuid))}">${esc(f.host)}</a></td>`
     +`<td class="nm" title="${esc(f.check_name)} · ${esc(f.inherent_src)}">${esc(f.check_name)}</td><td class="sub">${esc(f.exposure||'—')}</td><td class="sub">${esc(f.business||'—')}</td>`
     +`<td>${f.technique?'<span class="tech">'+esc(f.technique)+'</span>':'<span class="sub">—</span>'}</td>`
     +`<td>${auditRuleLink({audit_file:f.audit_file,check_name:f.check_name,check_id:f.check_id,asset:{uuid:f.uuid,hostname:f.host,ip:f.ip||''},source:'Configuration Priority'},'⚖')}</td></tr>`,{cols:8});
@@ -165,6 +175,83 @@ function render(){
   wireTag(); mountSectionNav();
   setNavCount('secAssets',k.failing_assets||0); setNavCount('secCtrl',k.failing_controls||0);
 }
+/* ---- the math behind each number (build 544) ----------------------------------------------------
+   Every rating on this page is a sum of four visible parts; hover (or focus, or click to pin) a number
+   to see its formula with this control's own values. Built from the engine's per-control `why` (the
+   asset-independent rating) and `worst` (the asset behind Max) — the same numbers the rating used. */
+const f2=v=>Number(v||0).toFixed(2), f3=v=>Number(v||0).toFixed(3), f1=v=>(Math.floor(Number(v||0)*10+0.5+1e-9)/10).toFixed(1);
+function mathCell(key, inner){ return `<span class="mathcell" data-math="${esc(key)}" tabindex="0" aria-label="show the math">${inner}</span>`; }
+function threatRows(w){
+  const d=w.driver; if(!d) return `<tr><td>Threat</td><td class="why">no ATT&amp;CK technique for this control class</td><td class="n">0.00 × 2.5 = 0.00</td></tr>`;
+  const lift=0.6*d.kev+0.4*(d.estate?1:0);
+  return `<tr><td>Threat</td><td class="why"><b>${esc(d.id)}</b> ${esc(d.name)}${w.techniques>1?' (the strongest of '+w.techniques+')':''}<br>`
+    +`baseline ${f2(d.baseline)} + (1 − ${f2(d.baseline)}) × (0.6 × KEV ${f2(d.kev)} + 0.4 × open here ${d.estate?1:0}) = <b>${f3(w.threat)}</b><br>`
+    +`KEV ${f2(d.kev)} = ${N(d.kev_hits)} CISA KEV CVE${d.kev_hits===1?'':'s'} mapped to it${d.ransomware?' ('+N(d.ransomware)+' used by ransomware, counted twice)':''}, scaled to the most-exploited technique · `
+    +`open here ${d.estate?'1 — a KEV finding mapped to it is open in this navi.db':'0 — none open in this navi.db'}</td>`
+    +`<td class="n">${f3(w.threat)} × 2.5 = ${f3(w.pts_threat)}</td></tr>`;
+}
+function inherentRow(w){
+  return `<tr><td>Inherent</td><td class="why">${w.cat?'DISA STIG severity CAT '+esc(w.cat):'control class: '+esc(w.class_label)}</td><td class="n">${f1(w.inherent)} ÷ 10 × 4.5 = ${f3(w.pts_inherent)}</td></tr>`;
+}
+function partsTable(pp, ex, exWhy, bu, buWhy){
+  const tot=(+pp.inherent||0)+(+pp.threat||0)+(+pp.exposure||0)+(+pp.business||0);
+  return `<tr><td>Exposure</td><td class="why">${esc(exWhy||'nothing found')}</td><td class="n">${f2(ex)} × 1.5 = ${f3(pp.exposure)}</td></tr>`
+    +`<tr><td>Business</td><td class="why">${esc(buWhy||'')}</td><td class="n">${f2(bu)} × 1.5 = ${f3(pp.business)}</td></tr>`
+    +`<tr class="t"><td>CPR</td><td></td><td class="n">${f3(tot)} → ${f1(tot)}</td></tr>`;
+}
+function mathHtml(key){
+  const [kind, idx, col]=String(key).split(':'), i=+idx;
+  if(kind==='ctl'){ const c=(D.controls||[])[i]; if(!c||!c.why) return '';
+    const w=c.why, W=c.worst;
+    if(col==='rating') return `<h4>Control rating ${f1(c.rating)} — the same on every asset</h4>`
+      +`<p class="f">(inherent points + threat points) ÷ 7 × 10</p><table>${inherentRow(w)}${threatRows(w)}`
+      +`<tr class="t"><td>Rating</td><td class="why">exposure and business are left out: they depend on the asset</td><td class="n">(${f3(w.pts_inherent)} + ${f3(w.pts_threat)}) ÷ 7 × 10 = ${f3((w.pts_inherent+w.pts_threat)/7*10)} → ${f1(c.rating)}</td></tr></table>`;
+    if(col==='max'&&W){ const pp=W.parts||{};
+      return `<h4>Max ${f1(c.max)} — the worst asset: ${esc(W.host)}</h4><p class="f">inherent + threat + exposure + business</p><table>`
+        +`<tr><td>Inherent</td><td class="why">${w.cat?'CAT '+esc(w.cat):esc(w.class_label)}</td><td class="n">${f1(w.inherent)} ÷ 10 × 4.5 = ${f3(pp.inherent)}</td></tr>`
+        +`<tr><td>Threat</td><td class="why">${w.driver?esc(w.driver.id)+' '+esc(w.driver.name):'no technique'} — see Rating</td><td class="n">${f3(w.threat)} × 2.5 = ${f3(pp.threat)}</td></tr>`
+        +partsTable(pp, W.exposure, W.exposure_why, W.business, W.business_why)+'</table>'; }
+    if(col==='mean') return `<h4>Mean ${f1(c.mean)}</h4><p class="f">sum of CPR over the failing assets ÷ failing assets</p><table>`
+      +`<tr><td>Sum</td><td class="why">one CPR per asset that fails this control</td><td class="n">${f2(c.sum)}</td></tr>`
+      +`<tr><td>Assets</td><td class="why">failing (accepted results are not rated)</td><td class="n">${N(c.failed)}</td></tr>`
+      +`<tr class="t"><td>Mean</td><td></td><td class="n">${f2(c.sum)} ÷ ${N(c.failed)} = ${f2(c.sum/c.failed)} → ${f1(c.mean)}</td></tr></table>`
+      +`<p class="why" style="margin:6px 0 0">Below Max because the other assets are less exposed or less critical than ${esc((W||{}).host||'the worst one')}.</p>`;
+    if(col==='leverage') return `<h4>Fix leverage ${N(c.leverage)}</h4><p class="f">sum of CPR over every asset this control fails</p><table>`
+      +`<tr><td>Assets</td><td class="why">failing this control</td><td class="n">${N(c.failed)}</td></tr>`
+      +`<tr><td>× mean</td><td class="why">average CPR per failing asset (hover Mean)</td><td class="n">${f2(c.sum/c.failed)}</td></tr>`
+      +`<tr class="t"><td>Leverage</td><td class="why">the rated risk one fix removes — the table is sorted by it</td><td class="n">${N(c.failed)} × ${f2(c.sum/c.failed)} = ${f1(c.sum)}</td></tr></table>`;
+    return ''; }
+  if(kind==='fnd'){ const f=(D.findings||[])[i]; if(!f) return ''; const pp=f.parts||{};
+    const c=(D.controls||[]).find(x=>x.check_id===f.check_id&&x.audit_file===f.audit_file&&x.check_name===f.check_name);
+    const w=c&&c.why;
+    return `<h4>CPR ${f1(f.cpr)} — ${esc(f.host)}</h4><p class="f">inherent + threat + exposure + business</p><table>`
+      +(w?inherentRow(w)+threatRows(w):`<tr><td>Inherent</td><td class="why">${esc(f.inherent_src||'')}</td><td class="n">${f3(pp.inherent)}</td></tr>`
+        +`<tr><td>Threat</td><td class="why">${esc(f.technique||'no technique')}</td><td class="n">${f3(pp.threat)}</td></tr>`)
+      +partsTable(pp, (+pp.exposure||0)/1.5, f.exposure, (+pp.business||0)/1.5, f.business)+'</table>'; }
+  return '';
+}
+(function(){
+  let tip=null, pinned=null, cur=null;
+  const box=()=>{ if(!tip){ tip=document.createElement('div'); tip.id='mathTip'; tip.setAttribute('role','tooltip'); document.body.appendChild(tip); } return tip; };
+  const show=(el)=>{ const h=mathHtml(el.dataset.math); if(!h) return; const t=box(); cur=el;
+    t.innerHTML=h+(pinned===el?'<div class="pin">📌 pinned — click elsewhere or Esc to close</div>':'<div class="pin">click to pin</div>');
+    t.style.display='block'; const r=el.getBoundingClientRect(), tw=t.offsetWidth, th=t.offsetHeight;
+    let x=Math.min(Math.max(12,r.left), window.innerWidth-tw-12), y=r.bottom+8;
+    if(y+th>window.innerHeight-12) y=Math.max(12,r.top-th-8);
+    t.style.left=x+'px'; t.style.top=y+'px'; el.setAttribute('aria-describedby','mathTip'); };
+  const hide=(force)=>{ if(pinned&&!force) return; if(tip) tip.style.display='none'; if(cur) cur.removeAttribute('aria-describedby'); cur=null; pinned=null; };
+  const at=e=>e.target&&e.target.closest&&e.target.closest('[data-math]');
+  document.addEventListener('mouseover',e=>{ const el=at(e); if(el&&!pinned) show(el); });
+  document.addEventListener('mouseout',e=>{ const el=at(e); if(el&&!pinned&&!(e.relatedTarget&&el.contains(e.relatedTarget))) hide(); });
+  document.addEventListener('focusin',e=>{ const el=at(e); if(el&&!pinned) show(el); });
+  document.addEventListener('focusout',e=>{ if(at(e)&&!pinned) hide(); });
+  document.addEventListener('click',e=>{ const el=at(e);
+    if(el){ e.preventDefault(); if(pinned===el){ hide(true); return; } pinned=el; show(el); return; }
+    if(pinned&&!(tip&&tip.contains(e.target))) hide(true); });
+  document.addEventListener('keydown',e=>{ if(e.key==='Escape') hide(true);
+    if((e.key==='Enter'||e.key===' ')&&at(e)){ e.preventDefault(); const el=at(e); if(pinned===el) hide(true); else { pinned=el; show(el); } } });
+  window.addEventListener('scroll',()=>{ if(cur&&tip&&tip.style.display==='block') show(cur); },true);
+})();
 function bandOf(v){ v=+v; return v>=9?'Critical':v>=7?'High':v>=4?'Medium':'Low'; }
 
 /* ---- Config Priority : <band> on assets by their WORST rating (gated; the set is read from the

@@ -21,7 +21,7 @@ from core.compliance import db   # effective results (Accept / Change result rul
 _PAGE = 500
 _STATUS_SQL = {"failed": "upper(c.status) LIKE 'FAIL%'", "passed": "upper(c.status) LIKE 'PASS%'",
                "warning": "upper(c.status) LIKE 'WARN%'", "accepted": "upper(c.status) LIKE 'ACCEPT%'",
-               "unknown": "(c.status IS NULL OR NOT (upper(c.status) LIKE 'FAIL%' OR upper(c.status) LIKE 'PASS%' OR "
+               "unknown": "(upper(c.status) IS NULL OR NOT (upper(c.status) LIKE 'FAIL%' OR upper(c.status) LIKE 'PASS%' OR "
                           "upper(c.status) LIKE 'WARN%' OR upper(c.status) LIKE 'ACCEPT%'))"}
 _ORDER = ("CASE WHEN upper(c.status) LIKE 'FAIL%' THEN 0 WHEN upper(c.status) LIKE 'WARN%' THEN 1 "
           "WHEN upper(c.status) LIKE 'ACCEPT%' THEN 2 WHEN upper(c.status) LIKE 'PASS%' THEN 4 ELSE 3 END, "

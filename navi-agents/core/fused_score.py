@@ -485,12 +485,22 @@ def _cpr_map(p):
         return None
 
 
+def _audit_epoch(p=None):
+    try:
+        from core import recast
+        return recast.audit_epoch(p)
+    except Exception as _e:
+        _swallowed(_e)
+        return ""
+
+
 def _cpr_built(p=None):
     try:
         from core import config_priority
         m = config_priority.score_map(p)
         return (m or {}).get("built_at")
-    except Exception:
+    except Exception as _e:
+        _swallowed(_e)
         return None
 
 
@@ -810,7 +820,8 @@ def cache_extra(weights=None):
     except Exception:
         sla = {}
     return {"w": {k: round(v, 1) for k, v in sorted(wmap.items())} if custom else "default", "sla": sla,
-            "cpr": _cpr_built()}       # a new Configuration Priority run re-scores the compliance factor
+            "cpr": _cpr_built(),       # a new Configuration Priority run re-scores the compliance factor
+            "ar": _audit_epoch()}      # …and so does a compliance rule expiring (546)
 
 
 def _score_store():

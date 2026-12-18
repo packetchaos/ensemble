@@ -119,18 +119,19 @@
 
   <section class="card" id="widgetCard" style="display:none">
     <div class="toolbar" style="margin:0"><div><h3 style="margin:0;font-size:14px">📌 Pinned widgets</h3>
-      <p class="sub" style="margin:2px 0 0">Extra charts on this dashboard — compliance rollups or vuln/SQL widgets from navi.db (read-only <code>SELECT</code>). Saved with this dashboard in your browser.</p></div></div>
+      <p class="sub" style="margin:2px 0 0">Extra charts on this dashboard — compliance rollups or vuln/SQL widgets from navi.db (read-only <code>SELECT</code>). Saved with this dashboard in your browser. Queries use the shared definitions: <code>$__open(v)</code> open finding, <code>$__kev(v)</code> CISA KEV finding, <code>{{framework}}</code> this dashboard's framework; compliance results follow Accept / Change result rules.</p></div></div>
     <div class="addform">
       <select id="wPreset">
         <option value="">＋ Add widget…</option>
         <optgroup label="Compliance">
-          <option value="comp:status">Compliance status mix</option>
-          <option value="comp:auditfail">Failing checks by audit file</option>
+          <option value="comp:status">Results by status (this framework)</option>
+          <option value="comp:auditfail">Failing checks by audit file (this framework)</option>
+          <option value="comp:kevfail">Assets failing this framework with an open KEV</option>
         </optgroup>
         <optgroup label="Vulnerabilities">
-          <option value="vuln:family">Critical/High vulns by family</option>
+          <option value="vuln:family">Open critical / high findings by plugin family</option>
           <option value="vuln:topassets">Top assets by open criticals</option>
-          <option value="vuln:kev">KEV-tagged assets</option>
+          <option value="vuln:kev">Assets with the most open KEV findings</option>
         </optgroup>
         <option value="sql:custom">Custom SQL…</option>
       </select>
@@ -146,7 +147,7 @@
 <script src="/static/brand.js"></script>
 <script src="/static/console.js"></script>
 <script>
-const CAPI=agentApi('compliance'), EAPI=agentApi('explore');
+const CAPI=agentApi('compliance'), EAPI=agentApi('explore'), DAPI=agentApi('dashboard');
 const CKEY='navi-compliance-dashboards', CMAX=5;
 
 /* ---------- compliance-scoped dashboard store (own, up to 5) ---------- */
@@ -242,10 +243,15 @@ function donutSVG(p,f,w){
 function band(pct){ return pct>=80?'ok':(pct>=50?'warn':'crit'); }
 function bandColor(pct){ return pct>=80?'var(--ok)':(pct>=50?'var(--high)':'var(--crit)'); }
 
-async function renderBoard(){
+async function renderBoard(opt){
   const fw=cActive().framework;
   const bc=document.getElementById('boardCard'), wc=document.getElementById('widgetCard');
   if(!fw){ bc.style.display='none'; wc.style.display='none'; document.getElementById('fwChip').textContent=''; return; }
+  /* on open, only show a board the server already has — nothing builds until ▶ Load (build 546) */
+  if(opt&&opt.peek){ let pk=null; try{ pk=await CAPI.post('framework',{_nocache:true,peek:true,framework:fw}); }catch(e){}
+    if(!(pk&&pk.ok&&pk.result)){ bc.style.display='none'; wc.style.display='none';
+      flash('flash',(pk&&pk.building)?'<span class="spin"></span> the '+esc(fw)+' board is building — click <b>▶ Load</b> to follow it.'
+        :'The '+esc(fw)+' board isn\u2019t built for this navi.db yet — click <b>▶ Load</b> to build it.','idle'); return; } }
   flash('flash','<span class="spin"></span> rolling up '+esc(fw)+' adherence…','run');
   const o=await cpost('framework',{framework:fw},esc(fw)+' adherence');
   if(!o||!o.ok){ flash('flash','✗ '+esc((o&&(o.error||o.message))||'failed'),'crit'); return; }
@@ -345,13 +351,58 @@ function openDrill(checkId,name,nFail){
 }
 
 /* ---------- pinned widgets (compliance + vuln/SQL) ---------- */
+/* Pinned-widget presets (build 545). They run through the dashboard engine (sql_preview), so the shared
+   definitions apply: $__open(v) = an open, non-info finding, $__kev(v) = a CISA KEV finding (the catalog
+   match CISA KEV uses), and every upper(status) follows the Accept result / Change result rules. {{framework}}
+   becomes this dashboard's framework (navi's reference text, incl. its ' 800-53' leading-space variant),
+   written against whatever alias the widget gives compliance (FROM compliance c, or none).
+   The old presets compared status / severity case-sensitively (navi stores FAILED; 'failed' matched nothing),
+   grouped hosts by hostname (every blank hostname merged into one row), counted closed findings, and read KEV
+   from a tag only the CISA KEV specialist writes. */
 const PRESETS={
-  'comp:status':   {title:'Compliance status mix', sql:"SELECT status, COUNT(*) AS checks FROM compliance GROUP BY status ORDER BY checks DESC", viz:'bar'},
-  'comp:auditfail':{title:'Failing checks by audit file', sql:"SELECT audit_file, COUNT(*) AS failed FROM compliance WHERE status='failed' GROUP BY audit_file ORDER BY failed DESC LIMIT 12", viz:'bar'},
-  'vuln:family':   {title:'Critical/High vulns by family', sql:"SELECT plugin_family AS family, COUNT(*) AS findings FROM vulns WHERE severity IN ('Critical','High') GROUP BY plugin_family ORDER BY findings DESC LIMIT 12", viz:'bar'},
-  'vuln:topassets':{title:'Top assets by open criticals', sql:"SELECT a.hostname AS host, COUNT(*) AS criticals FROM vulns v JOIN assets a ON a.uuid=v.asset_uuid WHERE v.severity='Critical' GROUP BY a.hostname ORDER BY criticals DESC LIMIT 12", viz:'bar'},
-  'vuln:kev':      {title:'KEV-tagged assets', sql:"SELECT tag_value AS kev, COUNT(DISTINCT asset_uuid) AS assets FROM tags WHERE tag_key='CISA KEV' GROUP BY tag_value ORDER BY assets DESC LIMIT 12", viz:'bar'}
+  'comp:status':   {title:'Results by status · {{fw}}', viz:'bar',
+    sql:"SELECT CASE WHEN upper(c.status) LIKE 'FAIL%' THEN 'Failed' WHEN upper(c.status) LIKE 'WARN%' THEN 'Warning' WHEN upper(c.status) LIKE 'ACCEPT%' THEN 'Accepted (rule)' WHEN upper(c.status) LIKE 'PASS%' THEN 'Passed' ELSE 'Other' END AS status, COUNT(*) AS results FROM compliance c WHERE {{framework}} GROUP BY 1 ORDER BY results DESC"},
+  'comp:auditfail':{title:'Failing checks by audit file · {{fw}}', viz:'bar',
+    sql:"SELECT COALESCE(NULLIF(TRIM(c.audit_file),''),'(no audit file)') AS audit_file, COUNT(DISTINCT c.check_id) AS failing_checks, COUNT(*) AS failed_results FROM compliance c WHERE upper(c.status) LIKE 'FAIL%' AND {{framework}} GROUP BY 1 ORDER BY failing_checks DESC, failed_results DESC LIMIT 12"},
+  'comp:kevfail':  {title:'Assets failing {{fw}} with an open KEV', viz:'bar',
+    sql:"SELECT COALESCE(NULLIF(TRIM(a.hostname),''), a.ip_address, c.asset_uuid) AS host, COUNT(DISTINCT c.check_id) AS failing_checks FROM compliance c LEFT JOIN assets a ON a.uuid=c.asset_uuid WHERE upper(c.status) LIKE 'FAIL%' AND {{framework}} AND c.asset_uuid IN (SELECT v.asset_uuid FROM vulns v WHERE $__open(v) AND $__kev(v)) GROUP BY c.asset_uuid ORDER BY failing_checks DESC LIMIT 12"},
+  'vuln:family':   {title:'Open critical / high findings by plugin family', viz:'bar',
+    sql:"SELECT COALESCE(NULLIF(TRIM(v.plugin_family),''),'(no family)') AS family, COUNT(*) AS findings FROM vulns v WHERE $__open(v) AND lower(v.severity) IN ('critical','high','4','3') GROUP BY 1 ORDER BY findings DESC LIMIT 12"},
+  'vuln:topassets':{title:'Top assets by open criticals', viz:'bar',
+    sql:"SELECT COALESCE(NULLIF(TRIM(a.hostname),''), a.ip_address, v.asset_uuid) AS host, COUNT(*) AS criticals FROM vulns v LEFT JOIN assets a ON a.uuid=v.asset_uuid WHERE $__open(v) AND lower(v.severity) IN ('critical','4') GROUP BY v.asset_uuid ORDER BY criticals DESC LIMIT 12"},
+  'vuln:kev':      {title:'Assets with the most open KEV findings', viz:'bar',
+    sql:"SELECT COALESCE(NULLIF(TRIM(a.hostname),''), a.ip_address, v.asset_uuid) AS host, COUNT(*) AS kev_findings FROM vulns v LEFT JOIN assets a ON a.uuid=v.asset_uuid WHERE $__open(v) AND $__kev(v) GROUP BY v.asset_uuid ORDER BY kev_findings DESC LIMIT 12"}
 };
+/* pinned before build 545 → the corrected query (matched on the exact old SQL, so a widget you edited is left alone) */
+const OLD_PRESETS={
+  "SELECT status, COUNT(*) AS checks FROM compliance GROUP BY status ORDER BY checks DESC":'comp:status',
+  "SELECT audit_file, COUNT(*) AS failed FROM compliance WHERE status='failed' GROUP BY audit_file ORDER BY failed DESC LIMIT 12":'comp:auditfail',
+  "SELECT plugin_family AS family, COUNT(*) AS findings FROM vulns WHERE severity IN ('Critical','High') GROUP BY plugin_family ORDER BY findings DESC LIMIT 12":'vuln:family',
+  "SELECT a.hostname AS host, COUNT(*) AS criticals FROM vulns v JOIN assets a ON a.uuid=v.asset_uuid WHERE v.severity='Critical' GROUP BY a.hostname ORDER BY criticals DESC LIMIT 12":'vuln:topassets',
+  "SELECT tag_value AS kev, COUNT(DISTINCT asset_uuid) AS assets FROM tags WHERE tag_key='CISA KEV' GROUP BY tag_value ORDER BY assets DESC LIMIT 12":'vuln:kev'
+};
+function upgradeOldWidgets(){
+  const items=cItems(); let n=0;
+  items.forEach(it=>{ const k=OLD_PRESETS[String(it.sql||'').trim()]||Object.keys(OLD_PRESETS).map(o=>tagKeySql(o)===String(it.sql||'').trim()?OLD_PRESETS[o]:null).find(Boolean);
+    if(k){ it.sql=tagKeySql(PRESETS[k].sql); it.title=PRESETS[k].title; it.viz=PRESETS[k].viz; it.preset=k; n++; } });
+  if(n) cSetItems(items);
+  return n;
+}
+/* {{framework}} → this dashboard's framework, matched in navi's reference text the way Explorer › Compliance does */
+const sqlLit=v=>"'"+String(v).replace(/'/g,"''")+"'";
+function fwPred(fw, alias){ const a=alias||'c';
+  if(!fw) return '1=1';
+  const f=String(fw).replace(/[%_\\]/g,m=>'\\'+m);
+  /* navi writes Python reprs: 'X', ' X' / 'X ' (stray spaces) or "X" when the name holds a quote (546) */
+  return '('+["'"+f+"'","' "+f+"'","'"+f+" '",'"'+f+'"'].map(v=>`${a}.reference LIKE ${sqlLit("%'framework': "+v+"%")} ESCAPE '\\'`).join(' OR ')+')'; }
+/* the name the SQL gives compliance: its alias (FROM compliance c / AS c), else the table itself (546) */
+const _SQLKW=new Set('where join left right inner outer cross on group order limit union using natural having window as set full'.split(' '));
+function compAlias(sql){ const re=/\bcompliance\b(?:\s+(?:as\s+)?([A-Za-z_]\w*))?/ig; let m;
+  while((m=re.exec(sql))){ if(m[1]&&!_SQLKW.has(m[1].toLowerCase())) return m[1]; } return 'compliance'; }
+/* replacer FUNCTIONS, not strings: a replacement string expands $' $` $& — a framework name from audit
+   content could otherwise un-quote the literal (build 546) */
+function widgetSql(sql){ sql=String(sql||''); const p=fwPred(cActive().framework, compAlias(sql)); return sql.replace(/\{\{framework\}\}/g, ()=>p); }
+function widgetTitle(t){ const f=cActive().framework||'every framework'; return String(t||'Widget').replace(/\{\{fw\}\}/g, ()=>f); }
 const wPreset=document.getElementById('wPreset'), wSql=document.getElementById('wSql'), wTitle=document.getElementById('wTitle'), wAdd=document.getElementById('wAdd');
 wPreset.onchange=()=>{
   const v=wPreset.value;
@@ -362,7 +413,7 @@ wPreset.onchange=()=>{
 wAdd.onclick=()=>{
   const sql=wSql.value.trim(), title=wTitle.value.trim()||'Widget';
   if(!/^\s*(select|with)\b/i.test(sql)){ flash('flash','✗ widget query must be a read-only SELECT','warn'); return; }
-  const items=cItems(); items.push({id:cNewId(),title,sql,viz:(PRESETS[wPreset.value]||{}).viz||'auto'}); cSetItems(items);
+  const items=cItems(); items.push({id:cNewId(),title,sql,viz:(PRESETS[wPreset.value]||{}).viz||'auto',preset:PRESETS[wPreset.value]?wPreset.value:undefined}); cSetItems(items);
   wPreset.value=''; [wSql,wTitle,wAdd].forEach(x=>x.style.display='none');
   renderWidgets();
 };
@@ -381,18 +432,22 @@ function wtable(cols,rows){
     rows.slice(0,12).map(r=>`<tr>${cols.map(c=>`<td>${esc(String(r[c]==null?'':r[c]))}</td>`).join('')}</tr>`).join('')+'</tbody></table>';
 }
 async function renderWidgets(){
+  const up=upgradeOldWidgets();
   const items=cItems(); const g=document.getElementById('wGrid');
   if(!items.length){ g.innerHTML='<p class="sub" style="grid-column:1/-1">No pinned widgets yet — add one above (the framework board always stays on top).</p>'; return; }
-  g.innerHTML=items.map(it=>`<div class="wcard" data-id="${esc(it.id)}"><h4>📊 ${esc(it.title)}<span class="wx" data-x="${esc(it.id)}" title="remove">✕</span></h4><div class="wtag">navi.db · SELECT</div><div class="wbody" id="wb-${esc(it.id)}"><span class="spin"></span></div></div>`).join('');
+  g.innerHTML=items.map(it=>`<div class="wcard" data-id="${esc(it.id)}"><h4>📊 ${esc(widgetTitle(it.title))}<span class="wx" data-x="${esc(it.id)}" title="remove">✕</span></h4><div class="wtag">navi.db · SELECT${/\{\{framework\}\}/.test(it.sql||'')?' · '+esc(cActive().framework||'every framework'):''}</div><div class="wbody" id="wb-${esc(it.id)}"><span class="spin"></span></div></div>`).join('');
   g.querySelectorAll('.wx').forEach(x=>x.onclick=()=>{ cSetItems(cItems().filter(i=>i.id!==x.dataset.x)); renderWidgets(); });
   for(const it of items){
     const body=document.getElementById('wb-'+it.id); if(!body) continue;
-    let o; try{ o=await EAPI.post('run_sql',{sql:it.sql}); }catch(e){ o={ok:false,message:e.message}; }
+    // the dashboard engine: macros ($__open, $__kev…), {{framework}} → this board's framework, compliance rules applied
+    let o; try{ o=await DAPI.post('sql_preview',{sql:widgetSql(it.sql)}); }catch(e){ o={ok:false,message:e.message}; }
     const r=o.result||o;
-    if(!r||!r.ok){ body.innerHTML='<p class="sub">✗ '+esc((r&&r.message)||'query failed')+'</p>'; continue; }
+    if(!r||!r.ok){ body.innerHTML='<p class="sub">✗ '+esc((r&&(r.message||r.error))||'query failed')+'</p>'; continue; }
     if(!r.rows||!r.rows.length){ body.innerHTML='<p class="sub">No rows.</p>'; continue; }
-    body.innerHTML=(it.viz==='table')?wtable(r.columns,r.rows):wbars(r.columns,r.rows);
+    body.innerHTML=((it.viz==='table')?wtable(r.columns,r.rows):wbars(r.columns,r.rows))
+      +((r.notes||[]).length?'<p class="sub" style="font-size:10.5px;margin:6px 0 0">'+r.notes.map(esc).join(' · ')+'</p>':'');
   }
+  if(up) flash('flash','✓ '+up+' pinned widget'+(up===1?'':'s')+' upgraded to the corrected query (status / severity case, open findings only, one row per asset, KEV from the catalog).','ok');
 }
 
 /* ---------- refresh / sync ---------- */
@@ -409,8 +464,8 @@ async function loadWrites(){ try{ const h=await jget('/api/health'); WRITES={ena
   // explicit-run: nothing is computed on open. If the server already has this navi.db's framework
   // list cached (build 542), it renders at once; otherwise ▶ Load builds it in the background.
   const lb=document.getElementById('cdLoad');
-  let pk=null; try{ pk=await CAPI.post('frameworks',{_nocache:true,peek:true}); }catch(e){}
-  if(!(pk&&pk.ok&&pk.result)){
+  let pk=null, asked=false; try{ pk=await CAPI.post('frameworks',{_nocache:true,peek:true}); }catch(e){}
+  if(!(pk&&pk.ok&&pk.result)){ asked=true;
     flash('flash',(pk&&pk.building)?'<span class="spin"></span> a framework build is already running — click <b>▶ Load</b> to follow it.'
       :'Nothing loads automatically — click <b>▶ Load</b> to read the frameworks and this board from navi.db. Large estates build in the background and are kept on the server.','idle');
     await new Promise(res=>{ lb.onclick=()=>{ lb.onclick=reload; res(); }; });
@@ -430,7 +485,7 @@ async function loadWrites(){ try{ const h=await jget('/api/health'); WRITES={ena
       _fwWarn='⚠ no findings mapped to framework "'+esc(_fwq)+'" in navi.db — showing the saved board instead';
     }
   }
-  await renderBoard();
+  await renderBoard({peek:!asked});
   lb.disabled=false;
   if(_fwWarn) flash('flash',_fwWarn,'warn');
 })();

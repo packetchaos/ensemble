@@ -43,15 +43,37 @@ def _audit_rules(path=None):
         return None
 
 
-def effective(sql, path=None):
+def effective(sql, path=None, aliases=None):
     """`sql` with every upper(status) / upper(alias.status) replaced by the row's effective result
-    under the active compliance rules; unchanged when there are none."""
+    under the active compliance rules; unchanged when there are none. `aliases` (a set of lower-case
+    names): only rewrite upper(alias.status) for those aliases — SQL that joins another table with
+    a status column (dashboard widgets) passes the aliases bound to compliance (build 546)."""
     if not sql or "status" not in sql:
         return sql
     ar = _audit_rules(path)
     if not ar:
         return sql
-    return _UP_STATUS.sub(lambda m: ar.status_sql(m.group(1) or ""), sql)
+
+    def rep(m):
+        a = m.group(1) or ""
+        if aliases is not None and a and a.lower() not in aliases:
+            return m.group(0)
+        return ar.status_sql(a)
+    return _UP_STATUS.sub(rep, sql)
+
+
+_SQL_KW = {"where", "join", "left", "right", "inner", "outer", "cross", "on", "group", "order", "limit",
+           "union", "using", "natural", "having", "window", "as", "set", "full"}
+
+
+def compliance_aliases(sql):
+    """The names SQL refers to the compliance table by: 'compliance' itself plus every alias
+    (`compliance c`, `compliance AS c`, `FROM compliance, …`)."""
+    out = {"compliance"}
+    for m in re.finditer(r"\bcompliance\b(?:\s+(?:as\s+)?([A-Za-z_]\w*))?", sql or "", re.I):
+        if m.group(1) and m.group(1).lower() not in _SQL_KW:
+            out.add(m.group(1).lower())
+    return out
 
 
 def status_expr(path=None, alias=""):
@@ -233,6 +255,7 @@ def _identities(path=None, uuids=None):
 # --------------------------------------------------------------------------- #
 _CTRL_AGG = (
     "SELECT check_id, MAX(check_name) AS check_name, MAX(audit_file) AS audit_file, "
+    " MIN(audit_file) AS audit_file_min, MIN(check_name) AS check_name_min, "   # ⚖ link: one control? (546)
     " COUNT(*) AS total, "
     " SUM(CASE WHEN upper(status) LIKE 'FAIL%' THEN 1 ELSE 0 END) AS failed, "
     " SUM(CASE WHEN upper(status) LIKE 'PASS%' THEN 1 ELSE 0 END) AS passed, "
@@ -273,13 +296,8 @@ def overview(path=None, scope=None):
     top_failing = [c for c in controls if int(c["failed"] or 0) > 0][:30]
     failed_controls = sum(1 for c in controls if int(c["failed"] or 0) > 0)
 
-    # framework rollup — parse reference on FAILED rows, count control-instances per framework
-    fw = {}
-    for r in db.query("SELECT reference FROM compliance WHERE upper(status) LIKE 'FAIL%'", path=path):
-        for ref in parse_reference(r.get("reference")):
-            fw[ref["framework"]] = fw.get(ref["framework"], 0) + 1
-    frameworks = sorted(({"framework": k, "failed": v} for k, v in fw.items()),
-                        key=lambda x: (-x["failed"], x["framework"]))[:20]
+    # framework rollup — failed control-instances per framework, from the per-control map
+    frameworks = _fw_failed(path)
 
     audit_files = [dict(r) for r in db.query(
         "SELECT audit_file, COUNT(DISTINCT check_id) AS checks, COUNT(DISTINCT asset_uuid) AS assets, "
@@ -350,12 +368,7 @@ def _overview_scoped(path, frag, sargs):
     top_failing = [c for c in controls if int(c["failed"] or 0) > 0][:30]
     failed_controls = sum(1 for c in controls if int(c["failed"] or 0) > 0)
 
-    fw = {}
-    for r in db.query("SELECT reference FROM compliance WHERE upper(status) LIKE 'FAIL%'" + frag, sargs, path=path):
-        for ref in parse_reference(r.get("reference")):
-            fw[ref["framework"]] = fw.get(ref["framework"], 0) + 1
-    frameworks = sorted(({"framework": k, "failed": v} for k, v in fw.items()),
-                        key=lambda x: (-x["failed"], x["framework"]))[:20]
+    frameworks = _fw_failed(path, frag, sargs)
 
     audit_files = [dict(r) for r in db.query(
         "SELECT audit_file, COUNT(DISTINCT check_id) AS checks, COUNT(DISTINCT asset_uuid) AS assets, "
@@ -869,12 +882,22 @@ def control_profiles(path=None, extra=None, scope_sql="", scope_args=()):
         f"GROUP BY {af}, {cid}, check_name", scope_args, path=path)]
 
 
+def _ar_epoch(path=None):
+    try:
+        from core import recast
+        return recast.audit_epoch(path)
+    except Exception as _e:
+        from core.errors import swallowed
+        swallowed(_e)
+        return ""
+
+
 def _controls(path=None):
     """Every control with its counts and parsed framework refs, memoised per navi.db signature:
     {key: {audit_file, check_id, check_name, refs, passed, failed, warning, total, assets,
     failed_assets}}. One grouped pass over the covering index + one control-profile read."""
     from core import snapcache
-    sig = (snapcache.db_file(path), snapcache.db_signature(path))
+    sig = (snapcache.db_file(path), snapcache.db_signature(path), _ar_epoch(path))   # + rule expiry (546)
     with _CTL_LOCK:
         hit = _CTL_MEMO.get(sig)
     if hit is not None:
@@ -971,6 +994,31 @@ def _assets_for(path, keys, per_asset=False):
                                 args, path=path, tuples=True):
                 acc.add(u)
     return acc
+
+
+def _fw_failed(path=None, frag="", sargs=()):
+    """Compliance Overview's framework rollup: failed control-instances per framework — each FAILED
+    result counts once per reference it carries to that framework (build 546; same numbers as the
+    old row-by-row parse). `reference` belongs to the control, so it's read once per control from the
+    control map and multiplied by the control's failed count, instead of reading and parsing the
+    reference text of every failed row (tens of millions on a large estate). frag / sargs: a tag view's
+    ' AND asset_uuid IN (…)' — its failed counts come from one grouped query over that tag's rows."""
+    ctl = _controls(path)
+    if frag:
+        af, cid, _cc = _key_cols(path)
+        counts = {(r[0], r[1], r[2]): int(r[3] or 0) for r in db.iter(
+            f"SELECT {af}, {cid}, check_name, COUNT(*) FROM compliance WHERE upper(status) LIKE 'FAIL%'{frag} "
+            f"GROUP BY {af}, {cid}, check_name", sargs, path=path, tuples=True)}
+    else:
+        counts = {k: e["failed"] for k, e in ctl.items()}
+    fw = {}
+    for k, n in counts.items():
+        if not n:
+            continue
+        for ref in (ctl.get(k) or {}).get("refs") or []:
+            fw[ref["framework"]] = fw.get(ref["framework"], 0) + n
+    return sorted(({"framework": k, "failed": v} for k, v in fw.items()),
+                  key=lambda x: (-x["failed"], x["framework"]))[:20]
 
 
 def frameworks_list(path=None):

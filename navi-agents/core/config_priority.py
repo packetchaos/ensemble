@@ -51,7 +51,7 @@ import threading
 from core.compliance import db   # effective results: Accept / Change result rules applied (build 543)
 from core import crown as _crown
 
-VERSION = 2   # 2 (543): Accept result / Change result rules applied; findings carry ip
+VERSION = 3   # 2 (543): Accept result / Change result rules applied; findings carry ip · 3 (544): controls carry the math (why / worst)
 TAG_CATEGORY = "Config Priority"
 BANDS = (("Critical", 9.0), ("High", 7.0), ("Medium", 4.0), ("Low", 0.0))
 BAND_NAMES = tuple(b for b, _ in BANDS)
@@ -291,7 +291,7 @@ def profile_check(name, info, reference, threat_of):
             "cat": cat, "level": level, "techniques": techs, "mapping": mapping,
             "threat": round(threat, 3), "threat_driver": driver,
             # the control's own rating, 0–10, asset-independent (benchmark weights, control list)
-            "rating": round(static / (POINTS["inherent"] + POINTS["threat"]) * 10, 1),
+            "rating": r1(static / (POINTS["inherent"] + POINTS["threat"]) * 10),
             "frameworks": sorted({r["framework"] for r in refs})[:12]}
 
 
@@ -454,6 +454,12 @@ def _business(acr, crown):
     return 0.5, "no ACR"
 
 
+def r1(x):
+    """One decimal, half up (8.55 → 8.6) — so a sum a reader adds up rounds the way they expect;
+    Python's round() would give 8.5 here because 8.55 is stored as 8.5499…"""
+    return math.floor(float(x) * 10 + 0.5 + 1e-9) / 10
+
+
 def band(score):
     for b, lo in BANDS:
         if score >= lo:
@@ -469,12 +475,38 @@ def score_parts(prof, ctx):
            "threat": prof["threat"] * POINTS["threat"],
            "exposure": ex * POINTS["exposure"],
            "business": bus * POINTS["business"]}
-    return pts, round(min(10.0, sum(pts.values())), 1)
+    return pts, r1(min(10.0, sum(pts.values())))
 
 
 # --------------------------------------------------------------------------- #
 #  The rollup                                                                   #
 # --------------------------------------------------------------------------- #
+def _why(p, thr):
+    """The math behind a control's rating (asset-independent), for the page's hover."""
+    d = thr(p["threat_driver"]) if p.get("threat_driver") else None
+    return {"inherent": p["inherent"], "inherent_src": p["inherent_src"], "cat": p.get("cat"),
+            "class_label": p["class_label"], "mapping": p["mapping"],
+            "pts_inherent": round(p["inherent"] / 10 * POINTS["inherent"], 4),
+            "threat": p["threat"], "pts_threat": round(p["threat"] * POINTS["threat"], 4),
+            "driver": ({"id": p["threat_driver"], "name": technique_name(p["threat_driver"]),
+                        "baseline": d["baseline"], "kev": d["kev"], "kev_hits": d["kev_hits"],
+                        "ransomware": d["ransomware"], "estate": d["estate"]} if d else None),
+            "techniques": len(p["techniques"])}
+
+
+def _worst(p, ctx, blank, host_of):
+    """The asset behind a control's Max, with its four parts and their reasons."""
+    w = p.get("worst")
+    if not w:
+        return None
+    u, pts, cpr = w
+    c = ctx.get(u, blank)
+    bus, bwhy = _business(c[2], c[3])
+    return {"uuid": u, "host": host_of(u), "cpr": cpr, "parts": {k: round(v, 4) for k, v in pts.items()},
+            "exposure": round(c[4], 2), "exposure_why": c[5] or "nothing found",
+            "business": round(bus, 2), "business_why": bwhy}
+
+
 def overview(path=None, scope=None, scores=None, kev_catalog=None) -> dict:
     """The whole CPR rollup. ``scope``: (tag_key, tag_value) — every number covers that tag's
     assets only (each asset's CPR is the estate's: it never depends on other assets).
@@ -506,6 +538,8 @@ def overview(path=None, scope=None, scores=None, kev_catalog=None) -> dict:
         extra["inf"] = "substr(info,1,400)"
     for a0, c0, n0, r in _comp.control_profiles(path, extra, ssql, sargs):
         key = (a0 or "", c0 or "", n0 or "")
+        if key in idx:                      # NULL and '' are one control here (rows match by `or ""`) — 546
+            continue
         p = profile_check(key[2], r.get("inf") or "", r.get("ref") or "", thr)
         p.update({"audit_file": key[0], "check_id": key[1], "check_name": key[2],
                   "passed": 0, "failed": 0, "warning": 0, "sum": 0.0, "max": 0.0,
@@ -563,7 +597,8 @@ def overview(path=None, scope=None, scores=None, kev_catalog=None) -> dict:
         fb[bd] += 1
         p["bands"][bd] += 1
         p["sum"] += cpr
-        p["max"] = max(p["max"], cpr)
+        if cpr > p["max"] or "worst" not in p:       # keep the worst asset's parts — the math behind Max
+            p["max"], p["worst"] = max(p["max"], cpr), (u, pts, cpr)
         total_cpr += cpr
         s = assets.get(u)
         if s is None:
@@ -604,7 +639,7 @@ def overview(path=None, scope=None, scores=None, kev_catalog=None) -> dict:
     for cpr, _s, u, i, pts in sorted(heap, reverse=True):
         p, c = checks[i], ctx.get(u, blank)
         findings.append(dict(ctl(i), uuid=u, host=host_of(u), ip=c[1], cpr=cpr, band=band(cpr),
-                             parts={k2: round(v2, 2) for k2, v2 in pts.items()},
+                             parts={k2: round(v2, 4) for k2, v2 in pts.items()},
                              inherent_src=p["inherent_src"], technique=p["threat_driver"],
                              exposure=c[5], business=_business(c[2], c[3])[1]))
     worst = heapq.nlargest(TOP_ASSETS, assets.items(), key=lambda kv: (kv[1][0], kv[1][3]))
@@ -624,8 +659,9 @@ def overview(path=None, scope=None, scores=None, kev_catalog=None) -> dict:
                              inherent_src=p["inherent_src"], level=p["level"], mapping=p["mapping"],
                              techniques=[{"id": t, "name": technique_name(t)} for t in p["techniques"]],
                              threat=p["threat"], rating=p["rating"], failed=p["failed"], passed=p["passed"],
-                             max=p["max"], mean=round(p["sum"] / p["failed"], 1), leverage=round(p["sum"], 1),
-                             bands=p["bands"], frameworks=p["frameworks"]))
+                             max=p["max"], mean=r1(p["sum"] / p["failed"]), leverage=r1(p["sum"]),
+                             sum=round(p["sum"], 3), bands=p["bands"], frameworks=p["frameworks"],
+                             why=_why(p, thr), worst=_worst(p, ctx, blank, host_of)))
     benches = []
     for a, b in sorted(bench.items(), key=lambda kv: -(kv[1]["failed"])):
         flat_den = b["passed"] + b["failed"]
@@ -686,9 +722,14 @@ def _crown_extra():
         return {}
 
 
+def _map_extra(db_path=None):
+    from core import recast as _rc
+    return {"ar": _rc.audit_epoch(db_path)}
+
+
 def save_score_map(scores, sig, built_at, db_path=None):
     st = _store()
-    st.save(st.key(db_path), {"result": scores, "meta": {"sig": sig, "built_at": built_at,
+    st.save(st.key(db_path, _map_extra(db_path)), {"result": scores, "meta": {"sig": sig, "built_at": built_at,
                                                           "assets": len(scores), "extra": _crown_extra()}})
 
 
@@ -696,7 +737,7 @@ def score_map(db_path=None):
     """{scores: {uuid: worst CPR}, built_at, assets} for the CURRENT navi.db, else None."""
     from core import snapcache
     st = _store()
-    s = st.load(st.key(db_path), snapcache.db_signature(db_path))
+    s = st.load(st.key(db_path, _map_extra(db_path)), snapcache.db_signature(db_path))
     if not s:
         return None
     return {"scores": s["result"], "built_at": s["meta"].get("built_at"), "assets": s["meta"].get("assets")}

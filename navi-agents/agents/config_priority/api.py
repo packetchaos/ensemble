@@ -29,7 +29,9 @@ SNAP_TAG = snapcache.Snapshots("config_priority_tag", version=engine.VERSION, ke
 
 def _extra(k=None, v=None):
     engine.technique_weights()                      # sets the weights source the key records
-    x = {"crown": _crown.threshold(), "w": engine._MEMO.get("w_src", "built-in")}
+    from core import recast as _rc
+    x = {"crown": _crown.threshold(), "w": engine._MEMO.get("w_src", "built-in"),
+         "ar": _rc.audit_epoch()}                 # an expiring compliance rule re-rates (546)
     if k:
         x["scope"] = {"key": k, "value": v}
     return x
@@ -84,7 +86,10 @@ def snapshot(p):
 
 def load(p):
     """Synchronous whole-estate read (MCP server, Run the Ensemble). Same engine as snapshot."""
-    return {"ok": True, "agent": AGENT.meta(), "result": AGENT.run()}, 200
+    # the same build the page runs: it saves the per-asset score map (tag by band, Exposure Score)
+    # and the snapshot, so a tag write right after an MCP / Ensemble run works (build 546)
+    snap = SNAP.build(_estate_build, extra=_extra())
+    return {"ok": True, "agent": AGENT.meta(), "result": (snap or {}).get("result")}, 200
 
 
 def tag(p):

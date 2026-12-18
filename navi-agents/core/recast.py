@@ -96,7 +96,7 @@ def _load_filter(raw):
     try:
         f = json.loads(raw) if isinstance(raw, str) else (raw or {})
         return f if isinstance(f, dict) else {}
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, RecursionError):   # unreadable / absurdly nested → no filter
         return {}
 
 
@@ -854,10 +854,14 @@ def ignored_findings(path=None, scope_frag="", scope_args=()):
 AUDIT_COLS = {"compliance.audit_file": "audit_file", "compliance.audit_name": "check_name"}
 _A = "\x00A\x00"                                  # alias placeholder in compiled predicates
 MAX_EXPR_BYTES = 200_000                          # a rule set past this is reported, not inlined
+MAX_FILTER_DEPTH = 8                              # nested and/or levels a compliance rule may use
 
 
 def _lit(v):
-    return "'" + str(v).replace("'", "''") + "'"
+    s = str(v)
+    if "\x00" in s:                               # SQLite refuses NUL in SQL text (and _A uses it)
+        raise NotEvaluable("a value contains a NUL character")
+    return "'" + s.replace("'", "''") + "'"
 
 
 def _in(col, vals):
@@ -872,24 +876,28 @@ class _AuditKeys:
     audit_file / check_name into an exact check_id set."""
 
     def __init__(self, path=None):
-        self.path, self._keys = path, None
+        self.path, self._keys, self.failed = path, None, False
 
     def keys(self):
         if self._keys is None:
             try:
                 from core import compliance as _c
                 self._keys = [(a, c, n) for a, c, n, _x in _c.control_profiles(self.path)]
-            except Exception as _e:
+            except Exception as _e:       # budget hit / odd schema: use the columns, don't cache (build 546)
                 _swallowed(_e)
-                self._keys = []
+                self._keys, self.failed = [], True
         return self._keys
 
     def as_ids(self, col, vals):
-        """check_id IN (…) equivalent to `col IN vals`, or None when it wouldn't be exact."""
+        """check_id IN (…) equivalent to `col IN vals`, or None when it wouldn't be exact — or when
+        the control list couldn't be read (then the condition tests the column itself, never '0')."""
+        keys = self.keys()
+        if self.failed:
+            return None
         pos = 0 if col == "audit_file" else 2
         want = set(vals)
         inside, outside = set(), set()
-        for k in self.keys():
+        for k in keys:
             if k[1] is None:
                 return None
             (inside if k[pos] in want else outside).add(k[1])
@@ -901,6 +909,8 @@ class _AuditKeys:
 def _audit_cond_sql(c, res, keys):
     prop, op = c.get("property"), str(c.get("operator") or "").lower()
     vals = _values(c)
+    if any("\x00" in v for v in vals):
+        raise NotEvaluable(f"{prop} — a value contains a NUL character")
     if op != "eq":
         raise NotEvaluable(f"{prop} {op or '?'} — only 'eq' conditions can be checked from navi.db")
     if prop in AUDIT_COLS:
@@ -916,14 +926,20 @@ def _audit_cond_sql(c, res, keys):
     raise NotEvaluable(f"{prop} — not a property navi.db's compliance table can resolve")
 
 
-def audit_filter_sql(flt, res, keys=None) -> str:
-    """A HOST_AUDIT filter → a SQL predicate over compliance rows (alias placeholder _A)."""
+def audit_filter_sql(flt, res, keys=None, _depth=0) -> str:
+    """A HOST_AUDIT filter → a SQL predicate over compliance rows (alias placeholder _A).
+    Anything malformed (a condition that isn't an object, nesting deeper than MAX_FILTER_DEPTH)
+    raises NotEvaluable, so one bad rule is listed as not evaluable instead of breaking the rest."""
     if not isinstance(flt, dict) or not flt:
         raise NotEvaluable("empty filter")
+    if _depth >= MAX_FILTER_DEPTH:
+        raise NotEvaluable(f"filter nested more than {MAX_FILTER_DEPTH} levels deep")
     for key, joiner in (("and", " AND "), ("or", " OR ")):
         conds = flt.get(key)
         if isinstance(conds, list) and conds:
-            parts = [audit_filter_sql(c, res, keys) if isinstance(c, dict) and ("and" in c or "or" in c)
+            if not all(isinstance(c, dict) for c in conds):
+                raise NotEvaluable("a condition in the filter isn't an object")
+            parts = [audit_filter_sql(c, res, keys, _depth + 1) if ("and" in c or "or" in c)
                      else _audit_cond_sql(c, res, keys) for c in conds]
             return "(" + joiner.join(parts) + ")"
     raise NotEvaluable("empty filter")
@@ -941,31 +957,56 @@ class AuditRules:
         res, keys = _Resolver(path), _AuditKeys(path)
         self.items = []              # [{rule_id, rule_name, action, result, pred}]
         self.unevaluable = []
+        self.expires_next, self.partial = None, False
         for r in rs:
-            if r["status"] != "active" or not _is_audit(r):
-                continue
-            act = r["action"].upper()
-            result = (r.get("compliance_result") or "").upper()
-            if act == "CHANGE_RESULT" and result not in COMPLIANCE_RESULTS:
-                self.unevaluable.append({"rule_id": r["rule_id"], "rule_name": r["rule_name"], "action": act,
-                                         "reason": "Change result rule without a PASSED / FAILED / WARNING result"})
-                continue
             try:
-                pred = audit_filter_sql(r.get("filter") or {}, res, keys)
-            except NotEvaluable as e:
-                self.unevaluable.append({"rule_id": r["rule_id"], "rule_name": r["rule_name"],
-                                         "action": act, "reason": str(e)})
-                continue
-            self.items.append({"rule_id": r["rule_id"], "rule_name": r["rule_name"], "action": act,
-                               "result": result if act == "CHANGE_RESULT" else "ACCEPTED", "pred": pred})
+                self._add(r, res, keys)
+            except db.QueryTimeout:         # budget / cancel: compile again on the next request
+                raise
+            except Exception as e:          # one malformed rule never disables the others
+                if not isinstance(e, NotEvaluable):
+                    _swallowed(e)
+                self.unevaluable.append({"rule_id": str(r.get("rule_id") or "")[:80],
+                                         "rule_name": str(r.get("rule_name") or "")[:200],
+                                         "action": str(r.get("action") or "").upper()[:40],
+                                         "reason": str(e)[:200] if isinstance(e, NotEvaluable)
+                                         else "the rule's filter couldn't be read"})
         # Accept before Change; Change rules newest first (rules() order)
         self.items.sort(key=lambda x: 0 if x["action"] == "ACCEPT_RESULT" else 1)
-        whens = self._whens(lambda it: _lit(it["result"]))
-        self.too_big = len(whens) > MAX_EXPR_BYTES
-        if self.too_big:
-            self.unevaluable.append({"rule_id": "", "rule_name": "(all compliance rules)", "action": "",
-                                     "reason": "the compliance rules name too many assets to apply locally "
-                                               "(over %d KB of SQL)" % (MAX_EXPR_BYTES // 1000)})
+        # past MAX_EXPR_BYTES, set aside the LARGEST rules (each reported) until the rest fit —
+        # one huge rule no longer switches every other rule off (build 546)
+        total = sum(len(it["pred"]) + 120 for it in self.items)
+        if total > MAX_EXPR_BYTES:
+            for it in sorted(self.items, key=lambda x: -len(x["pred"])):
+                if total <= MAX_EXPR_BYTES:
+                    break
+                total -= len(it["pred"]) + 120
+                it["_drop"] = True
+                self.unevaluable.append({"rule_id": it["rule_id"], "rule_name": it["rule_name"], "action": it["action"],
+                                         "reason": "names too many assets to apply locally (the rules together "
+                                                   "pass %d KB of SQL)" % (MAX_EXPR_BYTES // 1000)})
+            self.items = [it for it in self.items if not it.get("_drop")]
+        self.too_big = False
+        self.partial = keys.failed           # compiled without the control list → don't cache
+
+    def _add(self, r, res, keys):
+        if r.get("status") != "active" or not _is_audit(r):
+            return
+        act = r["action"].upper()
+        result = (r.get("compliance_result") or "").upper()
+        if act == "CHANGE_RESULT" and result not in COMPLIANCE_RESULTS:
+            self.unevaluable.append({"rule_id": r["rule_id"], "rule_name": r["rule_name"], "action": act,
+                                     "reason": "Change result rule without a PASSED / FAILED / WARNING result"})
+            return
+        try:
+            pred = audit_filter_sql(r.get("filter") or {}, res, keys)
+        except NotEvaluable as e:
+            self.unevaluable.append({"rule_id": r["rule_id"], "rule_name": r["rule_name"],
+                                     "action": act, "reason": str(e)})
+            return
+        _lit(r["rule_id"]), _lit(r["rule_name"])       # NUL check (they go into the SQL / UI)
+        self.items.append({"rule_id": r["rule_id"], "rule_name": r["rule_name"], "action": act,
+                           "result": result if act == "CHANGE_RESULT" else "ACCEPTED", "pred": pred})
 
     def _whens(self, then):
         out = []
@@ -1020,15 +1061,32 @@ def audit_rules(path=None) -> AuditRules:
     sig = _sig(path)
     with _ALOCK:
         a = _ACACHE.get(sig) if sig else None
-    if a is not None:
+    if a is not None and not (a.expires_next and _now() >= a.expires_next):
         return a
     rs = [r for r in rules(path) if _is_audit(r)] if has_table(path) else []
     a = AuditRules(rs, path)
-    if sig:
+    # an active rule expiring is a change even though navi.db isn't: recompile then (build 546)
+    nxt = [parse_time(r.get("expires_at")) for r in rs if r.get("status") == "active"]
+    a.expires_next = min([t for t in nxt if t], default=None)
+    if sig and not a.partial:
         with _ALOCK:
             _ACACHE.clear()
             _ACACHE[sig] = a
     return a
+
+
+def audit_epoch(path=None) -> str:
+    """A cache-key part for anything built on the compliance rules: changes when navi.db changes
+    AND when an active compliance rule expires (snapshots keyed by navi.db alone would keep
+    applying it). '' when there are no compliance rules."""
+    try:
+        a = audit_rules(path)
+    except Exception as _e:
+        _swallowed(_e)
+        return ""
+    if not a.items:
+        return ""
+    return ",".join(sorted(it["rule_id"] for it in a.items))[:2000]
 
 
 def audit_impact(rule_or_filter, path=None, action=None, budget="job") -> dict:
@@ -1052,8 +1110,14 @@ def audit_impact(rule_or_filter, path=None, action=None, budget="job") -> dict:
     if (action or "").upper() == "ACCEPT_RESULT":
         pred = f"({pred} AND (upper(status) LIKE 'FAIL%' OR upper(status) LIKE 'WARN%'))"
     try:
+        try:                                  # "failing today" = after the active rules, like the pages (546)
+            from core import compliance as _comp
+            fexpr = _comp.status_expr(path)
+        except Exception as _e:
+            _swallowed(_e)
+            fexpr = "upper(status)"
         r = (db.query("SELECT COUNT(*) n, COUNT(DISTINCT asset_uuid) a, COUNT(DISTINCT check_id) c, "
-                      "SUM(CASE WHEN upper(status) LIKE 'FAIL%' THEN 1 ELSE 0 END) f FROM compliance WHERE " + pred,
+                      f"SUM(CASE WHEN {fexpr} LIKE 'FAIL%' THEN 1 ELSE 0 END) f FROM compliance WHERE " + pred,
                       path=path, budget=budget) or [{}])[0]
     except db.QueryTimeout:
         return {"ok": False, "reason": "timed out counting results — run ⚡ Optimize, then try again"}

@@ -132,7 +132,7 @@ function render(){
     +(tf.length?'<div style="overflow-x:auto"><table class="nocsv"><thead><tr><th>Control</th><th>Failed</th><th>Pass</th><th>Warn</th><th title="Accept or change the result of this control with a Tenable rule">⚖</th></tr></thead><tbody>'
       +tf.slice(0,15).map(c=>`<tr><td class="ctrlname" title="${esc(c.check_name)}"><a class="applink" href="${esc(deepFor('check:'+c.check_id))}" title="Open the assets failing this control in the Deep-Dive">${esc(ctrlShort(c.check_name))}</a></td>`
         +`<td class="mono" style="color:var(--crit);font-weight:700">${fnum(c.failed)}</td><td class="mono">${fnum(c.passed)}</td><td class="mono">${fnum(c.warning)}</td>`
-        +`<td>${auditRuleLink({audit_file:c.audit_file||'',check_name:c.check_name,check_id:c.check_id,failed:c.failed_assets!=null?c.failed_assets:c.failed,source:'Compliance Overview'},'⚖')}</td></tr>`).join('')
+        +`<td>${auditRuleLink({audit_file:(c.audit_file_min===undefined||c.audit_file_min===c.audit_file)?(c.audit_file||''):'',check_name:c.check_name,check_id:c.check_id,failed:c.failed_assets!=null?c.failed_assets:c.failed,source:'Compliance Overview'},'⚖')}</td></tr>`).join('')
       +'</tbody></table></div>':'<p class="sub">No failing controls.</p>')+'</section>';
   const fw=OV.frameworks||[]; const fmax=Math.max(1,...fw.map(f=>f.failed||0));
   h+='<section class="card" id="secFw" data-email-visual="Framework exposure" data-nav="Frameworks" data-nav-icon="🏛" style="margin:0"><h2 style="margin:0 0 2px;font-size:17px">🏛 Framework exposure'+esc(OFTAG())+'</h2><p class="seclbl">failed control-instances per framework'+esc(OFTAG())+' · click for the failing assets · ↗ for its dashboard'+(SC?' (both: whole estate)':'')+'</p>'
