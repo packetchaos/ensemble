@@ -100,6 +100,21 @@ SERVICES = [
      "MITRE ATT&CK mapping refresh", "public mapping data downloaded; nothing sent", False, "core/mitre.py"),
     ("Google Fonts", ["https://fonts.googleapis.com", "https://fonts.gstatic.com"], "every page load — by the BROWSER",
      "the viewer's IP / user agent reach Google; no app data", False, "web/assets/console.css"),
+    ("jsDelivr CDN (Chart.js)", ["https://cdn.jsdelivr.net/npm/chart.js@4.5.0"],
+     "only when the static executive brief (artifacts/hounds-exec-brief.html) is opened — by the BROWSER, SRI-pinned",
+     "the viewer's IP / user agent reach jsDelivr; no app data", False, "artifacts/hounds-exec-brief.html"),
+    ("Your SMTP server", ["smtp://<host configured with navi config smtp>"],
+     "optional — Email (Gabriel) sends, only with NAVI_EMAIL=1 + writes enabled + a confirmed send",
+     "the report / alert you send (findings, asset names) goes to the recipients you name", True,
+     "navi action mail (agents/email)"),
+    ("api.ipify.org / OpenDNS (from a REMOTE host)", ["https://api.ipify.org", "dns://resolver1.opendns.com"],
+     "optional — only when an operator runs Remote Remediation's 'Public egress IP' check (NAVI_REMOTE_CODE_EXECUTION=1 + confirm); "
+     "the remote host makes the call, not the console",
+     "reveals that host's public egress IP to ipify / OpenDNS", False, "core/c2_catalog.py (pubip)"),
+    ("Tenable sensor endpoint (from a REMOTE host)", ["https://sensor.cloud.tenable.com"],
+     "optional — only when an operator runs Remote Remediation's 'Tenable cloud reachability' check (same gates); "
+     "the remote host makes the call",
+     "a TLS connection test from that host; no data sent", False, "core/c2_catalog.py (tconn)"),
 ]
 
 

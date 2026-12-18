@@ -92,6 +92,19 @@ svc = {s["name"] for s in cdx["services"]}
 for src, needle in (("core/kev.py", "CISA Known Exploited Vulnerabilities feed"), ("core/advisory.py", "NVD CVE API 2.0"),
                     ("core/llm.py", "Anthropic API"), ("core/software.py", "endoflife.date")):
     check(needle in svc, "service from %s is listed: %s" % (src, needle))
+# every outbound destination in the SBOM is also in the README's human-readable table (the CyberAgents
+# Exchange rejects undisclosed outbound calls — build 548)
+_rd = open(os.path.join(ROOT, "..", "README.md"), encoding="utf-8").read()
+_net = _rd[_rd.index("## Network and data flows"):_rd.index("## Prerequisites")]
+for s_ in sbom.SERVICES:
+    first = s_[0].split()[0]                    # NVD, CTID, Tenable, jsDelivr, Your (SMTP), api.ipify.org…
+    check(first.lower() in _net.lower(), "README › Network and data flows lists: %s" % s_[0])
+for host in ("api.ipify.org", "sensor.cloud.tenable.com", "cdn.jsdelivr.net", "services.nvd.nist.gov", "api.osv.dev",
+             "cveawg.mitre.org", "endoflife.date", "cisa.gov", "api.anthropic.com"):
+    used = any(host in open(os.path.join(dp, f), encoding="utf-8", errors="ignore").read()
+               for dp, _d, fs in os.walk(ROOT) if "/tests" not in dp and "/." not in dp for f in fs if f.endswith((".py", ".html", ".js")))
+    check(not used or any(host.split(".")[-2] in str(e) or host in str(e) for s_ in sbom.SERVICES for e in s_[1]),
+          "outbound host used in code is in the SBOM services: %s" % host)
 from agents.settings import api as sapi  # noqa: E402
 b, st = sapi.sbom({"installed": True})
 check(st == 200 and b["ok"] and json.loads(b["json"])["metadata"]["component"]["version"] == version.version_string(),

@@ -1,16 +1,16 @@
 {
   "bomFormat": "CycloneDX",
   "specVersion": "1.6",
-  "serialNumber": "urn:uuid:4c999ad1-0341-5218-9142-04c9c2f03a8f",
+  "serialNumber": "urn:uuid:7c1612c9-8fdc-5551-81bb-3df4af578770",
   "version": 1,
   "metadata": {
-    "timestamp": "2026-12-18T06:07:52Z",
+    "timestamp": "2026-12-18T07:15:28Z",
     "tools": {
       "components": [
         {
           "type": "application",
           "name": "tools/sbom.py",
-          "version": "2.46.547"
+          "version": "2.46.548"
         }
       ]
     },
@@ -18,7 +18,7 @@
       "type": "application",
       "bom-ref": "navi-ensemble",
       "name": "navi Ensemble",
-      "version": "2.46.547",
+      "version": "2.46.548",
       "description": "Local web console of exposure-management specialists over navi.db (Tenable VM / Tenable One)",
       "supplier": {
         "name": "Casey Reid (packetchaos)"
@@ -30,7 +30,7 @@
           }
         }
       ],
-      "purl": "pkg:github/packetchaos/ensemble@2.46.547",
+      "purl": "pkg:github/packetchaos/ensemble@2.46.548",
       "externalReferences": [
         {
           "type": "vcs",
@@ -1052,6 +1052,95 @@
         {
           "name": "ensemble:used-by",
           "value": "web/assets/console.css"
+        }
+      ]
+    },
+    {
+      "bom-ref": "svc:jsdelivr-cdn-chart-js",
+      "name": "jsDelivr CDN (Chart.js)",
+      "endpoints": [
+        "https://cdn.jsdelivr.net/npm/chart.js@4.5.0"
+      ],
+      "authenticated": false,
+      "x-trust-boundary": true,
+      "description": "only when the static executive brief (artifacts/hounds-exec-brief.html) is opened — by the BROWSER, SRI-pinned",
+      "data": [
+        {
+          "flow": "bi-directional",
+          "classification": "the viewer's IP / user agent reach jsDelivr; no app data"
+        }
+      ],
+      "properties": [
+        {
+          "name": "ensemble:used-by",
+          "value": "artifacts/hounds-exec-brief.html"
+        }
+      ]
+    },
+    {
+      "bom-ref": "svc:your-smtp-server",
+      "name": "Your SMTP server",
+      "endpoints": [
+        "smtp://<host configured with navi config smtp>"
+      ],
+      "authenticated": true,
+      "x-trust-boundary": true,
+      "description": "optional — Email (Gabriel) sends, only with NAVI_EMAIL=1 + writes enabled + a confirmed send",
+      "data": [
+        {
+          "flow": "bi-directional",
+          "classification": "the report / alert you send (findings, asset names) goes to the recipients you name"
+        }
+      ],
+      "properties": [
+        {
+          "name": "ensemble:used-by",
+          "value": "navi action mail (agents/email)"
+        }
+      ]
+    },
+    {
+      "bom-ref": "svc:api-ipify-org-opendns-from-a-remote-host",
+      "name": "api.ipify.org / OpenDNS (from a REMOTE host)",
+      "endpoints": [
+        "https://api.ipify.org",
+        "dns://resolver1.opendns.com"
+      ],
+      "authenticated": false,
+      "x-trust-boundary": true,
+      "description": "optional — only when an operator runs Remote Remediation's 'Public egress IP' check (NAVI_REMOTE_CODE_EXECUTION=1 + confirm); the remote host makes the call, not the console",
+      "data": [
+        {
+          "flow": "bi-directional",
+          "classification": "reveals that host's public egress IP to ipify / OpenDNS"
+        }
+      ],
+      "properties": [
+        {
+          "name": "ensemble:used-by",
+          "value": "core/c2_catalog.py (pubip)"
+        }
+      ]
+    },
+    {
+      "bom-ref": "svc:tenable-sensor-endpoint-from-a-remote-host",
+      "name": "Tenable sensor endpoint (from a REMOTE host)",
+      "endpoints": [
+        "https://sensor.cloud.tenable.com"
+      ],
+      "authenticated": false,
+      "x-trust-boundary": true,
+      "description": "optional — only when an operator runs Remote Remediation's 'Tenable cloud reachability' check (same gates); the remote host makes the call",
+      "data": [
+        {
+          "flow": "bi-directional",
+          "classification": "a TLS connection test from that host; no data sent"
+        }
+      ],
+      "properties": [
+        {
+          "name": "ensemble:used-by",
+          "value": "core/c2_catalog.py (tconn)"
         }
       ]
     }
