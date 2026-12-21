@@ -77,7 +77,14 @@ looser goes to the configured model (`llm.control_owner_plan`). Nothing is writt
 
 `snapshot` builds everything from one pass and caches it per navi.db signature (+ the Accept result
 rule epoch) in `data/cache/compliance_routes_*.json.gz`; a tag view has its own cache. Opening the
-page only peeks. Builds run on the job queue; you can leave the page.
+page only peeks. Builds run on the job queue; you can leave the page. **Run the Ensemble** (and its
+Automation Station schedule) builds it right after Configuration Priority; it never tags on its own —
+owners are a human's pick (it's listed as excluded from the Automation Station's automatic tags).
+
+The audit file's own title row (Tenable reports `CIS Docker Community Edition v1.1.0 L1 Docker` as a
+result) isn't a control: no number, and its words are the benchmark's — it gets no routes. An owner
+name that matches several users or groups ("Casey" with two Caseys) is refused with the candidates;
+one that matches none is written as typed.
 
 Scale: per-control counts are one grouped pass over the compliance table; each control's reference
 and info text are read once (the covering index from ⚡ Optimize makes both cheap). Only the assets

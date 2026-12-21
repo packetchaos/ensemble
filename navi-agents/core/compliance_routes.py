@@ -193,6 +193,18 @@ def control_title(cid, check_name):
     return nm
 
 
+def is_title_row(audit_file, check_id, check_name):
+    """Tenable reports the audit file's own title as a result ('CIS Docker Community Edition v1.1.0 L1
+    Docker' in CIS_Docker_Community_Edition_L1_Docker_v1.1.0.audit). It has no control number and its
+    words are the benchmark's — it isn't a control, so it gets no routes and isn't counted."""
+    nm = " ".join(str(check_name or "").split())
+    if not nm or _NUM.match(nm) or _STIG.match(nm):
+        return False
+    words = {w for w in _toks(nm) if w not in ("cis", "benchmark", "audit", "disa", "stig")}
+    bench = set(_toks(short_bench(audit_file).replace("_", " ")))
+    return bool(words) and words <= bench and len(words) >= 2
+
+
 def control_routes(audit_file, check_id, check_name, reference, info):
     """[(kind, name)] — every route one control sits on — plus its profile
     {rating, class_label, techniques, mapping}. The rating is Configuration Priority's control
@@ -268,6 +280,8 @@ def build(path=None, scope=None) -> dict:
             f"COUNT(DISTINCT asset_uuid) a FROM compliance WHERE 1=1{frag} GROUP BY {af}, {cidc}, check_name",
             sargs, path=path, budget="job", tuples=True):
         k = (r[0], r[1], r[2])
+        if is_title_row(*k):
+            continue
         index[k] = len(ctl)
         ctl.append({"key": k, "n": int(r[3] or 0), "f": int(r[4] or 0), "p": int(r[5] or 0), "w": int(r[6] or 0),
                     "ac": int(r[7] or 0), "a": int(r[8] or 0), "own": 0, "own_f": 0, "by_owner": {}})

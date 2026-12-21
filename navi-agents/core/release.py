@@ -422,7 +422,8 @@ def _run_page(rid, r, approve, started_ms=0):
 
 
 # snapshot hounds → the file prefix their snapcache uses in CACHE_DIR (On the Scent reads them)
-SNAP_PREFIX = {"fused_score": "fused", "exproute": "exproute", "sla": "sla", "config_priority": "config_priority"}
+SNAP_PREFIX = {"fused_score": "fused", "exproute": "exproute", "sla": "sla", "config_priority": "config_priority",
+               "compliance_routes": "compliance_routes"}
 
 
 def snap_name_ok(agent, n):

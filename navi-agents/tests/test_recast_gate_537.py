@@ -28,6 +28,8 @@ def check(cond, msg):
 
 
 from core import navi_cli  # noqa: E402
+os.environ.pop("NAVI_RECAST", None)   # importing core loads hounds.config.json (Settings) — a saved
+                                     # "Allow Recast / Accept" must not decide the gate under test
 
 SENT = []
 navi_cli._drop_recast_cache = lambda: None

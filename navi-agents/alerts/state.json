@@ -11,6 +11,51 @@
   },
   "history": [
     {
+      "ts": "2026-12-21T06:11:04Z",
+      "source": "contract",
+      "evaluated": 3,
+      "newly": [],
+      "still": 0,
+      "sent": false
+    },
+    {
+      "ts": "2026-12-21T06:11:04Z",
+      "source": "contract",
+      "evaluated": 3,
+      "newly": [],
+      "still": 0,
+      "sent": false
+    },
+    {
+      "ts": "2026-12-21T06:06:52Z",
+      "source": "contract",
+      "evaluated": 3,
+      "newly": [],
+      "still": 0,
+      "sent": false
+    },
+    {
+      "ts": "2026-12-21T06:06:52Z",
+      "source": "contract",
+      "evaluated": 3,
+      "newly": [
+        "End-of-life / unsupported software rising",
+        "New CISA KEV exposure"
+      ],
+      "still": 0,
+      "sent": false
+    },
+    {
+      "ts": "2026-12-21T06:05:27Z",
+      "source": "contract",
+      "evaluated": 3,
+      "newly": [
+        "Ownerless assets rising"
+      ],
+      "still": 0,
+      "sent": false
+    },
+    {
       "ts": "2026-12-21T06:00:45Z",
       "source": "contract",
       "evaluated": 3,
@@ -527,5 +572,5 @@
       "sent": false
     }
   ],
-  "last_run": "2026-12-21T06:00:45Z"
+  "last_run": "2026-12-21T06:11:04Z"
 }

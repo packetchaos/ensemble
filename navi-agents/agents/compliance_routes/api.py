@@ -66,7 +66,12 @@ def _current(p):
 
 
 def _pub(snap):
-    return {"result": engine.public(snap.get("result")), "meta": snap.get("meta") or {}}
+    """The page's result + the snapshot's meta. The snapshot meta (built_at, sig) is ALSO merged into
+    result.meta, where Run the Ensemble looks for it to name the file a step left (release.snap_file)."""
+    res, meta = engine.public(snap.get("result")), snap.get("meta") or {}
+    if isinstance(res, dict):
+        res = dict(res, meta=dict(res.get("meta") or {}, **{k: meta[k] for k in ("built_at", "sig") if k in meta}))
+    return {"result": res, "meta": meta}
 
 
 def snapshot(p):
@@ -116,18 +121,22 @@ def owners(p):
 
 
 def _canon_owner(text, ow):
-    """(owner name, known) — the directory's name when it matches unambiguously, else as typed."""
+    """(owner name, known, error) — the directory's name when it matches one user or group; as typed
+    when it matches none (an owner outside Tenable); an ERROR when it matches several, so "Casey"
+    never becomes a literal tag while two Caseys are in the directory."""
     t = " ".join(str(text or "").split()).strip(" .,'\"")
     if not t:
-        return "", False
+        return "", False, ""
     if ow:
         try:
-            e, _err = _owner_lib().resolve_owner(t, ow)
+            e, err = _owner_lib().resolve_owner(t, ow)
             if e:
-                return e["name"], True
+                return e["name"], True, ""
+            if err and "several" in err:
+                return t, False, err
         except Exception as _e:
             _swallowed(_e)
-    return t, False
+    return t, False, ""
 
 
 def _draft(R, owner, known, src):
@@ -149,10 +158,10 @@ def interpret(p):
     drafts, rejected, seen = [], [], set()
 
     def add(R, owner_text, src):
-        owner, known = _canon_owner(owner_text, ow)
+        owner, known, amb = _canon_owner(owner_text, ow)
         if not owner:
             return
-        bad = engine.owner_problem(owner)
+        bad = amb or engine.owner_problem(owner)
         if bad:
             rejected.append(f"{R['label']} → {owner}: {bad}")
             return
@@ -246,8 +255,8 @@ def preview(p):
     out = {"ok": True, "label": R["label"], "kind": R["kind"], "controls": len(keys), "assets": len(uu),
            "current": R.get("direct") or []}
     if owner:
-        owner, _known = _canon_owner(owner, _owners()[0])
-        bad = engine.owner_problem(owner)
+        owner, _known, amb = _canon_owner(owner, _owners()[0])
+        bad = amb or engine.owner_problem(owner)
         if bad:
             return {"ok": False, "error": bad}, 200
         out.update(owner=owner, value=engine.tag_value(R, owner))
@@ -264,8 +273,8 @@ def tag(p):
     if R is None:
         return {"ok": False, "error": err}, 400
     sc = _store(p)[2]
-    owner, known = _canon_owner(owner_in, _owners()[0])
-    bad = engine.owner_problem(owner)
+    owner, known, amb = _canon_owner(owner_in, _owners()[0])
+    bad = amb or engine.owner_problem(owner)
     if bad:
         return {"ok": False, "error": bad}, 400
     uu = _targets(keys, sc)
