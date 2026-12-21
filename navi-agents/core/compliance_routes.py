@@ -213,7 +213,7 @@ def control_routes(audit_file, check_id, check_name, reference, info):
     bench = short_bench(audit_file)
     cid = control_id(check_id, check_name)
     out = [("benchmark", bench), ("control", f"{bench} {cid}")]
-    refs = []
+    refs, fws = [], []
     try:
         refs = _c.parse_reference(reference)
     except Exception as _e:
@@ -224,6 +224,7 @@ def control_routes(audit_file, check_id, check_name, reference, info):
         if not fw or not ct or fl in _PSEUDO_FW or fl.startswith("attack") or "att&ck" in fl:
             continue
         out.append(("framework", f"{fw} {ct}"))
+        fws.append(fw)
     try:
         w = cp.technique_weights()
         prof = cp.profile_check(check_name or "", info or "", reference,
@@ -244,6 +245,7 @@ def control_routes(audit_file, check_id, check_name, reference, info):
             uniq.append((k, n, lb))
     return uniq, {"rating": prof.get("rating"), "class_label": prof.get("class_label"),
                   "control_id": cid, "control_title": control_title(cid, check_name),
+                  "frameworks": sorted(set(fws)),
                   "techniques": prof.get("techniques") or [], "mapping": prof.get("mapping")}
 
 
@@ -294,11 +296,12 @@ def build(path=None, scope=None) -> dict:
     prof = {}
     for a, c, n, x in _c.control_profiles(path, extra, frag, sargs):
         prof[(a, c, n)] = x
-    routes, rindex = [], {}
+    routes, rindex, frameworks = [], {}, set()
     for ci, C in enumerate(ctl):
         x = prof.get(C["key"]) or {}
         rr, p = control_routes(C["key"][0], C["key"][1], C["key"][2], x.get("ref"), x.get("info"))
         C.update(rating=p["rating"], class_label=p["class_label"], techniques=p["techniques"], mapping=p["mapping"])
+        frameworks.update(p.get("frameworks") or [])
         mine = []
         for kind, name, lb in rr:
             ri = rindex.get(key(lb))
@@ -506,7 +509,7 @@ def build(path=None, scope=None) -> dict:
         "worst": ({"name": _ctl_name(worst), "rating": worst.get("rating")} if worst else None),
         "top_gap": ({"name": _ctl_name(top_ctl), "unowned": top_ctl["f"] - top_ctl["own_f"]}
                     if top_ctl and top_ctl["f"] > top_ctl["own_f"] else None),
-        "routes": len(routes), "by_kind": by_kind,
+        "routes": len(routes), "by_kind": by_kind, "frameworks": len(frameworks),
         "owners": len(owner_assets), "unmatched": len(unmatched),
     }
 

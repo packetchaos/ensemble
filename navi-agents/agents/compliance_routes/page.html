@@ -121,7 +121,8 @@ const N0=v=>(v==null?0:v).toLocaleString(), pc=(a,b)=>b?Math.round(100*(a||0)/b)
 const KINDS=['benchmark','framework','technique','tactic','exposure','control'];
 const KL={benchmark:'Benchmarks',framework:'Framework controls',technique:'ATT&CK techniques',tactic:'ATT&CK tactics',exposure:'Exposure classes',control:'Single controls'};
 const KLL={benchmark:'benchmarks',framework:'framework controls',technique:'ATT&CK techniques',tactic:'ATT&CK tactics',exposure:'exposure classes',control:'single controls'};
-const K1={benchmark:'benchmark',framework:'framework',technique:'technique',tactic:'tactic',exposure:'exposure',control:'control'};
+const kPl=(k,n)=>K1[k]+(n===1?'':(K1[k].endsWith('class')?'es':'s'));
+const K1={benchmark:'benchmark',framework:'framework control',technique:'technique',tactic:'tactic',exposure:'exposure class',control:'control'};
 const STC={owned:'ok',partial:'med',unowned:'crit'}, BADGE={owned:'b-applied',partial:'b-planned',unowned:'b-err'};
 const rating=r=>r==null?'<span class="sub">—</span>':'<b style="color:'+(r>=9?'var(--crit)':r>=7?'var(--high)':r>=4?'var(--med)':'var(--low)')+'">'+r+'</b>';
 /* a control route: its benchmark on one line, the control (number + name) under it */
@@ -185,7 +186,8 @@ function renderGlanceAll(){
             {v:N0(k.ownerless), l:'Ownerless Risk — assets', u:'failing, and not one failure owned', sev:k.ownerless?'crit':'none', href:'#olCard'},
             {v:N0(k.assets), l:tagScope()?'tagged assets with audit results':'assets with audit results', u:`${N0(k.results)} results · ${pc(k.results_owned,k.results)}% owned`, sev:'info'}]},
     {title:'Routes', t:'Each kind of route is another way to assign the same controls. Owning the broad ones (benchmarks, tactics) covers the most with the fewest decisions.',
-     hero:{v:N0(k.routes), l:'compliance routes', u:KINDS.map(x=>N0((bk[x]||{}).routes)+' '+K1[x]+((bk[x]||{}).routes===1?'':'s')).join(' · '), href:'#gapCard'},
+     hero:{v:N0(k.routes), l:'compliance routes', u:KINDS.map(x=>N0((bk[x]||{}).routes)+' '+kPl(x,(bk[x]||{}).routes)+(x==='framework'&&k.frameworks?' in '+N0(k.frameworks)+' framework'+(k.frameworks===1?'':'s'):'')).join(' · '), href:'#gapCard',
+       t:'Every way to own the same '+N0(k.controls)+' controls. A check references many framework controls (one per framework it maps to), so framework controls outnumber controls.'},
      chips:KINDS.filter(x=>(bk[x]||{}).routes).slice(0,4).map(x=>({v:pc((bk[x]||{}).owned,(bk[x]||{}).routes)+'%', l:KL[x]+' fully owned', u:`${N0((bk[x]||{}).owned)} of ${N0((bk[x]||{}).routes)} · ${N0((bk[x]||{}).assigned)} assigned directly`, sev:'info', href:'#snkCard'})),
      ranked:{title:'Routes with no owner', items:KINDS.map(x=>({label:KL[x], value:(bk[x]||{}).unowned||0, sev:'crit', href:'#gapCard'})).filter(x=>x.value)}},
     {title:'Risk without an owner', t:"Controls not fully owned, by their control rating (Configuration Priority's inherent + baseline ATT&CK threat, 0–10).",
@@ -381,7 +383,7 @@ function renderOwners(){ const q=(document.getElementById('ownerQ').value||'').t
 function renderLoad(){ const L=S.owner_load||[], el=document.getElementById('loadTbl');
   if(!L.length){ el.innerHTML='<p class="sub">No Control Owner tags yet — nobody carries compliance work.</p>'; return; }
   el.innerHTML='<h3 style="margin:0 0 6px;font-size:15px">⚖ Workload — owners with Control Owner tags</h3><table id="loadT"><thead><tr><th>Owner</th><th>Routes assigned</th><th>Assets</th><th>Failing results owned</th></tr></thead><tbody></tbody></table>';
-  hPaginate('loadT', L, x=>`<tr><td><b>${esc(x.owner)}</b></td><td>${N0(x.routes)} <span class="sub">${esc(Object.entries(x.kinds||{}).map(([k,v])=>v+' '+K1[k]).join(' · '))}</span></td><td>${N0(x.assets)}</td><td>${N0(x.failed_owned)}</td></tr>`,{cols:4}); }
+  hPaginate('loadT', L, x=>`<tr><td><b>${esc(x.owner)}</b></td><td>${N0(x.routes)} <span class="sub">${esc(Object.entries(x.kinds||{}).map(([k,v])=>v+' '+kPl(k,v)).join(' · '))}</span></td><td>${N0(x.assets)}</td><td>${N0(x.failed_owned)}</td></tr>`,{cols:4}); }
 
 /* ===== the write: one route + owner, the confirm names the asset count ===== */
 async function pollJobs(ids, timeoutMs=25000){
