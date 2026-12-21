@@ -83,6 +83,8 @@ AGENT_EXCLUDED = {
     "recast": "creates Tenable Recast / Accept rules, not tags — each needs a human's justification and expiry",
     "config_priority": "rates failed audit checks — it runs with the Ensemble (Run the Ensemble / its schedule here); "
                        "tag by band from its page when you want tags",
+    "compliance_routes": "Control Owner tags name an owner a human picks for each route — assign them on its page "
+                         "(re-tag a route there to extend it to new assets)",
 }
 
 # Per-agent defaults. Agents that need human input before they can tag anything are OFF

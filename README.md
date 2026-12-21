@@ -13,7 +13,7 @@ navi Ensemble grew out of **The Hounds**, the proof-of-concept project. The new 
 has matured: server-side caching, an architecture built for very large estates, and a consistent
 interface across every specialist.
 
-Version `2.46.548`. The scheme is `MAJOR.<specialists>.<build>`, where the middle number is the count of
+Version `2.47.556`. The scheme is `MAJOR.<specialists>.<build>`, where the middle number is the count of
 specialists the server discovers (46 in this release; see `navi-agents/core/version.py`).
 
 ## Quick start
@@ -46,7 +46,7 @@ configuration are described in [navi-agents/README.md](navi-agents/README.md).
 Tenable VM / Tenable One ──navi sync──▶ navi.db (local SQLite)
                                            │  read-only SQL and rules
                                            ▼
-                        46 specialists ──▶ server-side caches ──▶ console (browser)
+                        47 specialists ──▶ server-side caches ──▶ console (browser)
                                            │
                        previewed, confirmed writes (tags, ACR) ──▶ back to Tenable via navi
 ```
@@ -73,9 +73,10 @@ Tenable VM / Tenable One ──navi sync──▶ navi.db (local SQLite)
 - **Prioritizes the fix:** CISA KEV due dates, Attack Paths choke points, SLA Tracker and Criticality
   Calibration. Recast & Accept shows every accepted-risk and recast rule, what it covers and when it
   expires, and drafts new ones from plain English.
-- **Compliance:** Compliance Overview and Drill-down, Audit Authoring, and Configuration Priority, a
+- **Compliance:** Compliance Overview and Drill-down, Audit Authoring, Configuration Priority, a
   VPR-style 0–10 rating for every failed audit check (control severity, ATT&CK threat lifted by CISA KEV,
-  exposure and criticality) that also feeds Exposure Score.
+  exposure and criticality) that also feeds Exposure Score, and Compliance Routes, which gives every
+  control an owner by benchmark, framework control, ATT&CK technique / tactic or exposure class.
 - **Acts safely:** tags and ACR go back to Tenable only after a preview and a confirmation. Automation
   Station keeps everything current on a schedule once you arm it. Scan Confirmation proves a fix with
   Tenable's own scan and gives one verdict per asset and plugin (launching is triple-gated).
@@ -109,7 +110,7 @@ Grouped by mission. Nine "heroes" carry a codename; everyone else goes by their 
 | OT, IoT & Unmanaged | Argos · IoT Discovery |
 | AI Exposure | Pythia · AI Inventory |
 | Web Apps | Arachne · Web App Report, Web App Dossier |
-| Compliance | Compliance Overview, Configuration Priority, Compliance Drill-down, Audit Authoring |
+| Compliance | Compliance Overview, Configuration Priority, Compliance Routes, Compliance Drill-down, Audit Authoring |
 | Platform | Ensemble Report, Automation Station, Remote Remediation, Scan Confirmation, Tag Removal, Alerts, Dashboard Builder, MCP Routing Reference |
 | Explorer | Assets, Vulnerabilities, Plugins, Routes, Paths, Software (with a zero-day lookup), Tags, Fixed, Compliance, Web Apps, and Advanced search |
 

@@ -140,7 +140,8 @@ const TAG_MAP={
   agentgroup:['Tagging'], tagremoval:['Tagging'], cisakev:['Tagging','Threat'],
   postquantum:['Tagging','Threat'], attackpath:['Correlation','Threat'],
   contract:['Orchestration'], insights:['Overview'], software:['Inventory'],
-  dashboard:['Explore'], mcpcmp:['Reference'], exproute:['Tagging','Ownership']
+  dashboard:['Explore'], mcpcmp:['Reference'], exproute:['Tagging','Ownership'],
+  compliance_routes:['Tagging','Ownership']
 };
 function tagsFor(a){ return TAG_MAP[a.id] || [a.category||'Agent']; }
 
@@ -153,12 +154,12 @@ const PACK=[
             'iot_squad','postquantum','ai','identity',
             'software','customapp','was','attackpath',
             'scan_eval','agentgroup','classify','exproute',
-            'acr','recast','compliance','config_priority','custom_audit','sla','email',
+            'acr','recast','compliance','config_priority','compliance_routes','custom_audit','sla','email',
             'alert','tagremoval','c2','scan_confirm','argos','was_asset',
             'compliance_asset','asset_ownership','fused_score'];
 const METRIC_LABEL={
   certificate:'Failing certs (12mo)', iot_squad:'IoT devices', acr:'Tags available',
-  customapp:'Candidates', recast:'Active rules', config_priority:'Critical assets', exproute:'Routes mapped', mitre:'Tag writes', eol:'Lifecycle assets',
+  customapp:'Candidates', recast:'Active rules', config_priority:'Critical assets', compliance_routes:'Controls owned', exproute:'Routes mapped', mitre:'Tag writes', eol:'Lifecycle assets',
   software:'Software titles', ai:'AI assets',
   identity:'Identities', scan_eval:'Cred failures', agentgroup:'Agent groups',
   tagremoval:'Tags loaded', cisakev:'KEV assets', postquantum:'PQ assets', attackpath:'Paths'

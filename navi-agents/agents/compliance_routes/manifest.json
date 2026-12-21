@@ -1,0 +1,37 @@
+{
+  "id": "compliance_routes",
+  "name": "Compliance Routes",
+  "icon": "🗂️",
+  "order": 23,
+  "category": "Tagging",
+  "codename": "",
+  "summary": "Compliance Routes — the Exposure Routes model for audit controls. Groups every control into routes — its benchmark, the control itself, each framework control it references (NIST 800-53, PCI, HIPAA, CIS …), its ATT&CK techniques and tactics, and its exposure class — and gives every control an owner: owning a route owns every control on it. Tags Control Owner : <route code>: <owner> (a short route code, so the value fits Tenable's 50 characters) on every asset the route's controls run on (gated, paged at 1,999 per navi job), so a result that starts failing is already owned. Coverage of controls and failing results (Accept result rules count as decided), the routes that close the most unowned failures, an ownership Sankey, the Ownerless Risk assets, and a plain-English Ask box.",
+  "needs_backend": true,
+  "page": "page.html",
+  "actions": [
+    "snapshot",
+    "load",
+    "run",
+    "owners",
+    "interpret",
+    "preview",
+    "tag",
+    "refresh"
+  ],
+  "tag_scope": {
+    "actions": [
+      "snapshot",
+      "interpret",
+      "preview",
+      "tag"
+    ],
+    "ignore": [
+      "owners",
+      "refresh",
+      "load",
+      "run"
+    ]
+  },
+  "hero": false,
+  "mission": "Compliance"
+}

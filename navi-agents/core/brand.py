@@ -53,6 +53,7 @@ ROSTER = {
     "was_asset":        ("Web App Dossier", "", "Web Apps", "🔬", "instrument"),
     "compliance":       ("Compliance Overview", "", "Compliance", "⚖️", "specialist"),
     "config_priority":  ("Configuration Priority", "", "Compliance", "📐", "specialist"),
+    "compliance_routes": ("Compliance Routes", "", "Compliance", "🗂️", "specialist"),
     "compliance_asset": ("Compliance Drill-down", "", "Compliance", "🔍", "instrument"),
     "custom_audit":     ("Audit Authoring", "", "Compliance", "📜", "specialist"),
     "contract":         ("Automation Station", "", "Platform", "📜", "instrument"),
@@ -93,7 +94,9 @@ ICON_IMG = {i: "/static/icons/%s.png" % i for i in (
     # build 534
     "recast",
     # build 540
-    "config_priority")}
+    "config_priority",
+    # build 555 (purple, drawn to match the sheet)
+    "compliance_routes")}
 KIND_ORDER = {"hero": 0, "specialist": 1, "instrument": 2, "explorer": 3}
 
 

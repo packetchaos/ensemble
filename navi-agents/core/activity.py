@@ -32,7 +32,7 @@ DEFAULT_CATEGORIES = {
     "attackpath": ["Attack Path"], "fused_score": ["Priority"], "scan_eval": ["Scan Health"],
     "postquantum": ["Post-Quantum", "PQC Priority", "PQC Harvest-Now", "PQC Risk",
                     "PQC Transport", "PQC Agility"],
-    "compliance": ["Audit Owner"], "compliance_asset": ["Audit-Vuln Link"],
+    "compliance": ["Audit Owner"], "compliance_asset": ["Audit-Vuln Link"], "compliance_routes": ["Control Owner"],
     "asset_ownership": ["Business Owner", "Asset Owner"], "ai": ["AI", "AI Role", "AI ACR Raise", "AI Exposed", "AI Priority", "AI Egress", "AI ATLAS", "AI Software"],
     "identity": ["Identity", "NHI", "Machine ID", "Owner", "Identity Risk", "Identity Coverage"], "software": ["Software", "Software EOL", "Software Outdated", "Software Risk", "Crown Jewel"], "iot_squad": ["IoT"],
     "acr": ["NO"],                      # NO : UPDATE — the ACR protection tag

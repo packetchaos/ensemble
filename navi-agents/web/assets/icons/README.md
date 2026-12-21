@@ -11,6 +11,13 @@ gradient.
 
 `config_priority.png` (Configuration Priority, build 540) was drawn to match the sheet: a ranked fix-first list (check boxes, bars of falling length, the top one checked) with Recast's yellow badge carrying an up arrow (priority), on the Compliance tile.
 
+`compliance_routes.png` (Compliance Routes, build 555) and `compliancedash.png` (the Compliance Dashboard
+page — sidebar and page title; not a specialist, so it isn't in `ICON_IMG`) were drawn to match the sheet
+in all purple — no yellow badge: Compliance Routes is a checklist threaded to its owner (one thread dashed,
+like a route covered through another) with a purple check badge; the Dashboard is a frame with an
+adherence gauge and framework bars, with a purple scales badge. Both are vector-drawn (cairo,
+`tools/draw_compliance_tiles.py`) so they can be redrawn at any size.
+
 Specialists without a tile (the Explorer tabs, Tools and Logs, MCP Routing Reference) keep their emoji.
 "Run the Ensemble" keeps the navi Ensemble mark (`/static/brand-mark.png`).
 

@@ -2,12 +2,12 @@
   "spdxVersion": "SPDX-2.3",
   "dataLicense": "CC0-1.0",
   "SPDXID": "SPDXRef-DOCUMENT",
-  "name": "navi Ensemble 2.46.548 SBOM",
-  "documentNamespace": "https://github.com/packetchaos/ensemble/sbom/2.46.548/7c1612c9-8fdc-5551-81bb-3df4af578770",
+  "name": "navi Ensemble 2.47.556 SBOM",
+  "documentNamespace": "https://github.com/packetchaos/ensemble/sbom/2.47.556/7681fa61-44f3-514d-b6f5-5875c22460f3",
   "creationInfo": {
-    "created": "2026-12-18T07:15:28Z",
+    "created": "2026-12-21T05:53:18Z",
     "creators": [
-      "Tool: tools/sbom.py-2.46.548",
+      "Tool: tools/sbom.py-2.47.556",
       "Person: Casey Reid (packetchaos)"
     ]
   },
@@ -15,7 +15,7 @@
     {
       "SPDXID": "SPDXRef-navi-ensemble",
       "name": "navi Ensemble",
-      "versionInfo": "2.46.548",
+      "versionInfo": "2.47.556",
       "supplier": "Person: Casey Reid (packetchaos)",
       "downloadLocation": "https://github.com/packetchaos/ensemble",
       "filesAnalyzed": false,
@@ -27,7 +27,7 @@
         {
           "referenceCategory": "PACKAGE-MANAGER",
           "referenceType": "purl",
-          "referenceLocator": "pkg:github/packetchaos/ensemble@2.46.548"
+          "referenceLocator": "pkg:github/packetchaos/ensemble@2.47.556"
         }
       ]
     },
@@ -494,6 +494,25 @@
       ]
     },
     {
+      "SPDXID": "SPDXRef-pypi-cairocffi",
+      "name": "cairocffi",
+      "versionInfo": "unpinned",
+      "downloadLocation": "NOASSERTION",
+      "filesAnalyzed": false,
+      "licenseDeclared": "BSD-3-Clause",
+      "licenseConcluded": "NOASSERTION",
+      "copyrightText": "NOASSERTION",
+      "primaryPackagePurpose": "LIBRARY",
+      "comment": "redrawing icon tiles only (tools/draw_compliance_tiles.py); never imported at runtime (scope: excluded)",
+      "externalRefs": [
+        {
+          "referenceCategory": "PACKAGE-MANAGER",
+          "referenceType": "purl",
+          "referenceLocator": "pkg:pypi/cairocffi"
+        }
+      ]
+    },
+    {
       "SPDXID": "SPDXRef-platform-cpython",
       "name": "CPython",
       "versionInfo": ">=3.10",
@@ -605,6 +624,11 @@
     },
     {
       "spdxElementId": "SPDXRef-pypi-playwright",
+      "relationshipType": "TEST_DEPENDENCY_OF",
+      "relatedSpdxElement": "SPDXRef-navi-ensemble"
+    },
+    {
+      "spdxElementId": "SPDXRef-pypi-cairocffi",
       "relationshipType": "TEST_DEPENDENCY_OF",
       "relatedSpdxElement": "SPDXRef-navi-ensemble"
     },

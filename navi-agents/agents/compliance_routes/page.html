@@ -1,0 +1,512 @@
+<!DOCTYPE html>
+<html lang="en"><head>
+<meta charset="utf-8"/><meta name="viewport" content="width=device-width, initial-scale=1"/>
+<title>Compliance Routes — navi Ensemble</title>
+<link rel="stylesheet" href="/static/console.css"/>
+<style>.fld{padding:8px;border-radius:7px;background:var(--bg-2);color:var(--ink);border:1px solid var(--line)}.tagval{color:var(--accent);font-weight:600}
+  .kchips{display:flex;gap:6px;flex-wrap:wrap;margin:6px 0 8px}.kchips .btn.active{border-color:var(--accent);color:var(--accent)}
+  .lbl{font-size:11.5px;word-break:break-word}</style>
+</head><body data-page-cache="off">
+<div class="wrap">
+  <header class="top" id="app-header"></header>
+
+  <section class="card">
+    <div class="toolbar"><div><div class="acode">Compliance Routes</div><h2 style="margin:0"><img class="bicon" src="/static/icons/compliance_routes.png?v=1" alt="" aria-hidden="true" draggable="false"> Compliance Routes</h2>
+      <p class="sub" style="margin:2px 0 0">Every audit control needs an owner. A <b>compliance route</b> groups controls — the <b>benchmark</b>, the <b>control</b> itself, each <b>framework control</b> it maps to (NIST 800-53, PCI, HIPAA, CIS …), its <b>ATT&amp;CK technique</b> and <b>tactic</b>, and its <b>exposure</b> class — and owning a route owns every control on it, the way an exposure route owns its findings. Tagging writes <span class="tagval">Control Owner : &lt;route code&gt;: &lt;owner&gt;</span> — e.g. <span class="mono">BM CIS_RHEL9: Linux Ops</span>, <span class="mono">TA Persistence: SOC</span>, a short code so it fits Tenable's 50-character tag value — on every asset the route's controls run on (gated). One <b>▶ Run</b> loads everything below.</p></div>
+      <span style="margin-left:auto;display:flex;gap:6px">
+        <button id="load" class="btn run sm" data-run title="Build routes, coverage, the gaps, the Sankey and the Ownerless Risk list from navi.db">▶ Run</button></span></div>
+    <div id="flash" class="flash"></div>
+  </section>
+
+  <section class="card" id="secGlance" data-nav="At a glance" data-nav-icon="📊">
+    <h2 style="margin:0 0 2px;font-size:17px">📊 At a glance</h2>
+    <div id="kpi"><div class="setupcard"><div class="big">Press ▶ Run</div><p class="sub">How many controls have an owner, how much of what fails is owned, where the <b>Ownerless Risk</b> is, which high-rated controls nobody owns, and how evenly the work is spread — with the gaps, the Sankey and the owners built from the same run.</p></div></div>
+  </section>
+
+  <section class="card" id="mapCard" style="display:none" data-nav="Ask · map owners" data-nav-icon="✨">
+    <h2 style="margin:0">✨ Ask — describe who owns which controls</h2>
+    <p class="sub" style="margin:2px 0 8px">e.g. <i>"give the CIS_RHEL9 benchmark to Linux Ops; assign Framework 800-53 AC-* to IAM Team; SOC owns the Persistence and Credential Access tactics; the logging exposure goes to Platform."</i><br>
+      Phrases that name routes the way this page shows them resolve without a model; anything looser goes to the configured model. Nothing is written until you press 🏷️ Tag.</p>
+    <textarea id="prompt" rows="3" class="fld" style="width:100%;box-sizing:border-box;font-family:ui-monospace,monospace;font-size:12px"></textarea>
+    <div class="toolbar" style="margin-top:8px"><button class="btn run sm" id="interpret" data-run>✨ Ask</button>
+      <button class="btn sm" id="applyAll" style="display:none">🏷️ Tag all</button>
+      <span class="chip" id="mapCount"></span></div>
+    <div id="mapFlash" class="flash"></div>
+    <table id="mapTbl"><thead><tr><th>Kind</th><th>Route</th><th>Owner</th><th>Scope</th><th>Status</th><th></th></tr></thead><tbody><tr><td colspan="6" class="sub">Ask for a mapping to preview…</td></tr></tbody></table>
+  </section>
+
+  <section class="card" id="quickCard" style="display:none;border:1px solid var(--accent)">
+    <div class="toolbar" style="margin:0"><div><h2 style="margin:0">🏷️ Tag owner <span class="sub" id="qaScope"></span></h2>
+      <p class="sub" style="margin:2px 0 0" id="qaName"></p></div>
+      <button class="btn ghost sm" id="qaSkip" style="margin-left:auto">✕</button></div>
+    <div id="qaTargets" style="margin-top:8px"></div>
+    <div class="toolbar" style="margin-top:8px;gap:8px;flex-wrap:wrap">
+      <input id="qaOwner" class="fld" style="min-width:260px" list="ownerList" placeholder="owner — username, email, group, or friendly name">
+      <datalist id="ownerList"></datalist>
+      <button class="btn run sm" id="qaTag">🏷️ Tag owner</button></div>
+    <div id="qaFlash" class="flash"></div>
+  </section>
+
+  <section class="card" id="gapCard" style="display:none" data-nav="Close the gap" data-nav-icon="🎯">
+    <h2 style="margin:0 0 2px;font-size:17px">🎯 Close the gap — tag a route</h2>
+    <p class="sub" style="margin:0">The routes whose owner would close the most <b>unowned failing results</b> (one control on one asset). Own a broad route — a benchmark, a tactic — and every control on it is covered; hand one framework control or single control to someone else and it stays covered (now by them).</p>
+    <div class="kchips" id="gapKinds"></div>
+    <table id="gapTbl"><thead><tr><th>Route</th><th>Closes</th><th>Controls owned</th><th>Rating</th><th>Owners</th><th></th></tr></thead><tbody></tbody></table>
+    <h3 style="margin:14px 0 4px;font-size:14px">Controls not fully owned <span class="sub" id="ctlCount"></span></h3>
+    <p class="sub" style="margin:0 0 6px;font-size:11.5px">A control is <b>owned</b> when every asset it runs on carries a Control Owner tag for one of its routes. New assets that start running it make it <b>partial</b> again — 🏷 tag the same route again to extend it.</p>
+    <table id="ctlTbl"><thead><tr><th>Control</th><th>Rating</th><th>Failing owned</th><th>Results owned</th><th>Status · owners</th><th></th></tr></thead><tbody></tbody></table>
+  </section>
+
+  <section class="card" id="coverCard" style="display:none" data-nav="Ownership coverage" data-nav-icon="🍩">
+    <div class="toolbar" style="margin:0"><div><h2 style="margin:0">Ownership coverage</h2>
+      <p class="sub" style="margin:2px 0 0">From <span class="tagval">Control Owner</span> tags in navi.db. Tag owners above, then <b>↻ Sync navi.db</b> so the tags reach navi.db, then <b>▶ Run</b> to watch coverage rise.</p></div>
+      <button class="btn ghost sm" id="coverRefresh" style="margin-left:auto" title="Sync assets from Tenable VM in the background (navi config update assets) so newly-applied Control Owner tags land in navi.db">↻ Sync navi.db</button></div>
+    <div id="cover" style="margin-top:6px"></div>
+  </section>
+
+  <section class="card" id="snkCard" style="display:none" data-nav="Sankey" data-nav-icon="🔀">
+    <div class="toolbar" style="flex-wrap:wrap;gap:8px"><div><h2 style="margin:0;font-size:17px">🔀 Ownership Sankey — routes → owners</h2>
+      <p class="sub" style="margin:2px 0 0">Every route flows to the owner(s) covering it; band thickness ∝ results. The red <b style="color:var(--crit)">⛔ Unassigned</b> node is what no owner covers. Click a route to tag an owner.</p></div>
+      <span style="display:flex;gap:6px;margin-left:auto;align-items:center;flex-wrap:wrap">
+        <select id="snkMet" class="fld" style="padding:5px 8px;border-radius:7px;font-size:12px"><option value="failed" selected>Failing results</option><option value="results">All results</option></select>
+        <span class="sub">Top</span><select id="snkTop" class="fld" style="padding:5px 8px;border-radius:7px;font-size:12px"><option>10</option><option selected>15</option><option>20</option><option>25</option><option>30</option><option>40</option><option>50</option></select>
+        <button class="btn ghost sm" id="snkBuild" title="Rebuild the routes snapshot from navi.db (after tagging + a navi.db sync). Does not touch navi.db tables.">↻ Rebuild map</button></span></div>
+    <div class="kchips" id="snkKinds"></div>
+    <div id="snkGraph" style="width:100%;overflow-x:auto;margin-top:6px"></div>
+    <div id="snkUnmatched" style="margin-top:10px"></div>
+  </section>
+
+  <section class="card" id="grCard" style="display:none" data-nav="Ownership graph" data-nav-icon="🧵">
+    <div class="toolbar" style="flex-wrap:wrap;gap:8px"><div><h2 style="margin:0;font-size:17px">🧵 Ownership graph — routes ↔ control owners</h2>
+      <p class="sub" style="margin:2px 0 0">Every route with an owner, threaded to the owners who cover it. A <b>solid</b> thread = the route is tagged to that owner directly; a <b>dashed</b> one = the owner covers it through another route (own the benchmark and you cover its tactics and framework controls too). Thread colour is the route's coverage. Hover a node to trace its threads; click a route to tag an owner.</p></div>
+      <span style="display:flex;gap:6px;margin-left:auto;align-items:center">
+        <span class="sub">Top</span><select id="grTop" class="fld" style="padding:5px 8px;border-radius:7px;font-size:12px"><option>10</option><option selected>15</option><option>20</option><option>25</option><option>30</option><option>40</option><option>50</option></select></span></div>
+    <div class="kchips" id="grKinds"></div>
+    <div id="grGraph" style="width:100%;overflow-x:auto"></div>
+    <p class="sub" id="grNote" style="margin:6px 0 0"></p>
+  </section>
+
+  <section class="card" id="olCard" style="display:none" data-nav="Ownerless Risk" data-nav-icon="⛔">
+    <h2 style="margin:0 0 2px;font-size:17px">⛔ Ownerless Risk — failing assets nobody owns</h2>
+    <p class="sub" style="margin:0 0 6px">Assets with failing results where not one failure is owned through a route. Worst first; the count in At a glance covers every asset.</p>
+    <table id="olTbl"><thead><tr><th>Asset</th><th>Failing results</th><th>Control Owner tags</th><th></th></tr></thead><tbody></tbody></table>
+  </section>
+
+  <section class="card" id="ownersCard" style="display:none" data-nav="Owners" data-nav-icon="👥">
+    <div class="toolbar"><div><h2 style="margin:0">Owners <span class="sub" id="ownersCount"></span></h2>
+      <p class="sub" style="margin:2px 0 0">Users &amp; groups available to assign — navi <span class="mono">explore info</span> (users · user_groups · agent_groups), the same directory as Exposure Routes, cached for 6 hours. An owner that isn't in the directory is tagged as typed.</p></div>
+      <input id="ownerQ" class="fld" style="margin-left:auto;min-width:200px" placeholder="filter owners…">
+      <button class="btn ghost sm" id="ownersRefresh" title="Re-pull users &amp; groups from Tenable (cached for 6 hours otherwise)">↻ Refresh owners</button>
+      <a class="btn ghost sm" href="/agents/email/page.html" title="Hand off to Notify &amp; Report">📧 Email owners → Notify &amp; Report</a></div>
+    <div id="loadTbl" style="margin-top:8px"></div>
+    <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:18px;align-items:start;margin-top:8px">
+      <div><h3 style="margin:0 0 6px;font-size:15px">👤 Users <span class="sub" id="usersCount"></span></h3>
+        <table id="usersTbl"><thead><tr><th>User</th><th>Detail</th></tr></thead><tbody></tbody></table>
+        <div class="toolbar" id="usersPager" style="margin-top:8px;justify-content:center"></div></div>
+      <div><h3 style="margin:0 0 6px;font-size:15px">👥 Groups <span class="sub" id="groupsCount"></span></h3>
+        <table id="groupsTbl"><thead><tr><th>Group</th><th>Type</th><th>Detail</th></tr></thead><tbody></tbody></table>
+        <div class="toolbar" id="groupsPager" style="margin-top:8px;justify-content:center"></div></div>
+    </div>
+  </section>
+  <footer>Compliance Routes · Control Owner tags via gated navi tag (paged asset sets) · owners via navi explore info</footer>
+</div>
+<script src="/static/brand.js"></script>
+<script src="/static/console.js"></script>
+<script>
+const API=agentApi('compliance_routes'); let S=null, META={}, OWN=[], MAP=[];
+let WRITES=false; jget('/api/health').then(h=>{WRITES=!!h.writes_enabled;}).catch(()=>{});
+const GATE_NOTE=()=>WRITES?'':'\n\nWrites are gated (NAVI_ALLOW_WRITES not set) — the job queues but is blocked.';
+const SCOPE_NOTE=()=>tagScope()?'\n\nTag filter'+tagScopeNote()+': only the assets carrying that tag are tagged — nothing outside it.':'';
+const N0=v=>(v==null?0:v).toLocaleString(), pc=(a,b)=>b?Math.round(100*(a||0)/b):0;
+const KINDS=['benchmark','framework','technique','tactic','exposure','control'];
+const KL={benchmark:'Benchmarks',framework:'Framework controls',technique:'ATT&CK techniques',tactic:'ATT&CK tactics',exposure:'Exposure classes',control:'Single controls'};
+const KLL={benchmark:'benchmarks',framework:'framework controls',technique:'ATT&CK techniques',tactic:'ATT&CK tactics',exposure:'exposure classes',control:'single controls'};
+const K1={benchmark:'benchmark',framework:'framework',technique:'technique',tactic:'tactic',exposure:'exposure',control:'control'};
+const STC={owned:'ok',partial:'med',unowned:'crit'}, BADGE={owned:'b-applied',partial:'b-planned',unowned:'b-err'};
+const rating=r=>r==null?'<span class="sub">—</span>':'<b style="color:'+(r>=9?'var(--crit)':r>=7?'var(--high)':r>=4?'var(--med)':'var(--low)')+'">'+r+'</b>';
+/* a control route: its benchmark on one line, the control (number + name) under it */
+const ctlCell=(bench,cid,title)=>'<div class="sub" style="font-size:11px">'+esc(bench)+'</div><div><b class="mono">'+esc(cid)+'</b> '+esc(title||'')+'</div>';
+const rname=x=>x.kind==='control'&&x.bench?ctlCell(x.bench,x.cid,x.title):esc(x.label)+(x.title?' <span class="sub">'+esc(x.title)+'</span>':'');
+
+/* ===== ▶ Run — one snapshot, cached per navi.db; builds run on the job queue ===== */
+async function load(opts){ opts=opts||{}; const btn=document.getElementById('load'); btn.disabled=true;
+  flash('flash','<span class="spin"></span> '+(opts.force?'rebuilding the routes snapshot…':'loading the routes snapshot…'),'run');
+  let o; try{ o=await API.post('snapshot',{_nocache:true,force:!!opts.force}); }catch(e){ o={ok:false,error:e.message}; }
+  if(!o||!o.ok){ btn.disabled=false; flash('flash','✗ '+esc((o&&(o.error||o.message))||'failed'),'crit'); return; }
+  if(o.result){ btn.disabled=false; applySnap(o,!!o.cached); return; }
+  if(o.building) await waitBuild(o.building);
+  btn.disabled=false;
+}
+async function waitBuild(b){ const btn=document.getElementById('load'); btn.disabled=true; const t0=Date.now();
+  const msg=()=>flash('flash',`<span class="spin"></span> building the routes snapshot in the background${b.started?' (started '+esc(String(b.started).slice(11,19))+')':''} · ${Math.round((Date.now()-t0)/1000)}s — <b>you can leave this page</b>; it keeps running and the result is cached for when you come back. <a href="/web/agent-runs.html">Runs log</a>`,'run');
+  msg();
+  while(true){ await new Promise(r=>setTimeout(r,1500)); msg();
+    let j=null; try{ const o=await jget('/api/jobs/'+encodeURIComponent(b.job_id)); j=o&&o.job; }catch(e){}
+    if(j&&j.status==='error'){ btn.disabled=false; flash('flash','✗ snapshot build failed: '+esc(j.message||'error')+(S?' — still showing the previous snapshot.':''),'crit'); return; }
+    if(!j||j.status==='done') break; }
+  let o; try{ o=await API.post('snapshot',{peek:true,_nocache:true}); }catch(e){ o=null; }
+  btn.disabled=false;
+  if(o&&o.result) applySnap(o,false);
+  else if(o&&o.building) return waitBuild(o.building);
+  else flash('flash','⚠ the build finished but navi.db changed meanwhile — press ▶ Run again.','warn');
+}
+function applySnap(o,cached){
+  const r=o.result||{};
+  if(!r.ok){ flash('flash','⚠ '+esc(r.error||'no compliance results'),'warn'); return; }
+  S=r; META=o.meta||{};
+  ['mapCard','gapCard','coverCard','snkCard','grCard','olCard','ownersCard'].forEach(id=>document.getElementById(id).style.display='block');
+  try{ loadAppliedTags(); }catch(e){}
+  mountSectionNav(); flashClear('flash');
+  renderGlanceAll(); renderGaps(); renderControls(); coverRender(); snkKinds(); snkRender(); snkUnmatched(); grKinds(); grRender(); renderOwnerless(); renderLoad(); snapLine(cached);
+  loadOwners(false);
+}
+function snapLine(cached){ const m=META||{}, bits=[];
+  if(tagScope()) bits.push('tag '+tagScopeLabel());
+  if(m.build_sec!=null) bits.push('built in '+m.build_sec+'s'); if(S&&S.meta&&S.meta.source) bits.push('owner tags read '+S.meta.source);
+  hSnapBanner({at:m.built_at, cached:!!cached, detail:bits.join(' · '),
+    actions:[{label:'↻ Re-run', title:'Rebuild the routes snapshot from navi.db now', onClick:()=>load({force:true})}]}); }
+
+/* ===== At a glance ===== */
+function renderGlanceAll(){
+  const k=S.kpi||{}, bk=k.by_kind||{}, load=(S.owner_load||[]), lt=load.reduce((s,x)=>s+(x.assets||0),0), top=load[0], busy=top?pc(top.assets,lt):0;
+  const PAL=['s6','s4','s3','s5','s2'];
+  document.getElementById('kpi').innerHTML='<p class="sub" style="margin:2px 0 0">Click a number to jump to it.</p><div id="glxCr"></div>';
+  renderGlance('glxCr',[
+    {title:'Every control has an owner', t:'A control is owned when every asset it runs on carries a Control Owner tag for one of its routes — benchmark, control, framework control, technique, tactic or exposure class.',
+     hero:{v:pc(k.controls_owned,k.controls)+'%', l:'controls fully owned', u:`${N0(k.controls_owned)} of ${N0(k.controls)} · ${N0(k.controls_partial)} partial · ${N0(k.controls_unowned)} no owner`, sev:'ok', href:'#ctlTbl'},
+     bar:[{label:'owned',value:k.controls_owned||0,color:'ok'},{label:'partial',value:k.controls_partial||0,color:'med'},{label:'no owner',value:k.controls_unowned||0,color:'crit'}],
+     chips:[{v:N0(k.controls_failing_unowned), l:'failing controls not fully owned', u:`of ${N0(k.controls_failing)} controls failing somewhere`, sev:k.controls_failing_unowned?'crit':'none', href:'#ctlTbl'},
+            {v:N0(k.controls_clean_unowned), l:'passing controls with no full owner', u:'own them before they fail', sev:k.controls_clean_unowned?'med':'none', href:'#ctlTbl'},
+            {v:k.top_gap?N0(k.top_gap.unowned):'—', l:'biggest single gap', u:k.top_gap?esc(String(k.top_gap.name).slice(0,46)):'nothing unowned is failing', sev:k.top_gap?'high':'none', href:'#ctlTbl'}]},
+    {title:'Failing results', t:'One control failing on one asset. Accepted = an Accept result rule (Recast & Accept) decided it; it no longer counts as failing.',
+     hero:{v:pc(k.failed_owned,k.failed)+'%', l:'failing results owned', u:`${N0(k.failed_owned)} of ${N0(k.failed)} · ${N0(k.failed_unowned)} unowned · ${N0(k.accepted)} accepted`, sev:'ok', href:'#gapCard'},
+     bar:[{label:'owned',value:k.failed_owned||0,color:'ok'},{label:'accepted (decided)',value:k.accepted||0,color:'s6'},{label:'unowned',value:k.failed_unowned||0,color:'crit'}],
+     chips:[{v:pc(k.assets_closed,k.assets_failing)+'%', l:'failing assets closed', u:`${N0(k.assets_closed)} of ${N0(k.assets_failing)} — every failure owned`, sev:'info', href:'#coverCard'},
+            {v:N0(k.ownerless), l:'Ownerless Risk — assets', u:'failing, and not one failure owned', sev:k.ownerless?'crit':'none', href:'#olCard'},
+            {v:N0(k.assets), l:tagScope()?'tagged assets with audit results':'assets with audit results', u:`${N0(k.results)} results · ${pc(k.results_owned,k.results)}% owned`, sev:'info'}]},
+    {title:'Routes', t:'Each kind of route is another way to assign the same controls. Owning the broad ones (benchmarks, tactics) covers the most with the fewest decisions.',
+     hero:{v:N0(k.routes), l:'compliance routes', u:KINDS.map(x=>N0((bk[x]||{}).routes)+' '+K1[x]+((bk[x]||{}).routes===1?'':'s')).join(' · '), href:'#gapCard'},
+     chips:KINDS.filter(x=>(bk[x]||{}).routes).slice(0,4).map(x=>({v:pc((bk[x]||{}).owned,(bk[x]||{}).routes)+'%', l:KL[x]+' fully owned', u:`${N0((bk[x]||{}).owned)} of ${N0((bk[x]||{}).routes)} · ${N0((bk[x]||{}).assigned)} assigned directly`, sev:'info', href:'#snkCard'})),
+     ranked:{title:'Routes with no owner', items:KINDS.map(x=>({label:KL[x], value:(bk[x]||{}).unowned||0, sev:'crit', href:'#gapCard'})).filter(x=>x.value)}},
+    {title:'Risk without an owner', t:"Controls not fully owned, by their control rating (Configuration Priority's inherent + baseline ATT&CK threat, 0–10).",
+     hero:{v:N0(k.risky_controls), l:'high-rated controls not fully owned', u:`rating ≥ 7 · ${N0(k.risky_failed)} unowned failing results behind them`, sev:k.risky_controls?'high':'none', href:'#ctlTbl'},
+     chips:[{v:N0(k.critical_controls), l:'critical (rating ≥ 9) not fully owned', u:k.worst?('worst: '+String(k.worst.name).slice(0,40)+' · '+k.worst.rating):'', sev:k.critical_controls?'crit':'none', href:'#ctlTbl'},
+            {v:N0(k.unmatched), l:'Control Owner tags that miss every route', u:'the label matches no route — see the Sankey', sev:k.unmatched?'med':'none', href:'#snkCard'}]},
+    {title:'People', t:'Assets each owner carries through Control Owner tags.',
+     hero:{v:N0(k.owners), l:'owners with work', u:OWN.length?`of ${N0(OWN.length)} users & groups available`:'', sev:'info', href:'#ownersCard'},
+     bar:load.length?load.slice(0,5).map((x,i)=>({label:x.owner, value:x.assets, color:PAL[i]})).concat(load.length>5?[{label:'other owners', value:load.slice(5).reduce((s,x)=>s+x.assets,0), color:'var(--mut)'}]:[]):null,
+     chips:[{v:top?busy+'%':'—', l:'carried by the busiest owner', u:top?`${top.owner} · ${N0(top.routes)} routes · ${N0(top.assets)} assets`:'no owners assigned yet', sev:top&&busy>=50?'high':'info', href:'#ownersCard'},
+            {v:load.length?(load.reduce((s,x)=>s+(x.routes||0),0)/load.length).toFixed(1):'—', l:'routes per owner', u:load.length?`average across ${N0(load.length)} owner(s)`:'', sev:'info', href:'#ownersCard'}]}
+  ]);
+  setNavCount('gapCard', N0(k.failed_unowned)+' unowned');
+  setNavCount('coverCard', pc(k.controls_owned,k.controls)+'% owned');
+  setNavCount('olCard', N0(k.ownerless));
+}
+
+/* ===== 🎯 Close the gap ===== */
+let GK='benchmark';
+function kindChips(elId, cur, counts, onPick){ const el=document.getElementById(elId);
+  el.innerHTML=KINDS.map(x=>`<button class="btn ghost sm${x===cur?' active':''}" data-k="${x}">${KL[x]} <span class="sub">${N0(counts[x]||0)}</span></button>`).join('');
+  el.querySelectorAll('[data-k]').forEach(b=>b.onclick=()=>onPick(b.dataset.k)); }
+function renderGaps(){
+  const g=S.gaps||{}, cnt={}; KINDS.forEach(x=>cnt[x]=(g[x]||[]).length);
+  if(!(g[GK]||[]).length){ const f=KINDS.find(x=>(g[x]||[]).length); if(f) GK=f; }
+  kindChips('gapKinds', GK, cnt, k=>{ GK=k; hPageReset('gapTbl'); renderGaps(); });
+  hPaginate('gapTbl', g[GK]||[], x=>`<tr><td class="lbl">${rname(x)}</td><td><b>${N0(x.closes)}</b> <span class="sub">of ${N0(x.failed)}</span></td><td>${N0(x.controls_owned)} / ${N0(x.n_controls)}</td><td>${rating(x.rating)}</td><td class="sub">${(x.direct||[]).length?esc(x.direct.slice(0,3).join(', '))+(x.direct.length>3?' +'+(x.direct.length-3):''):'—'}</td><td style="white-space:nowrap"><button class="btn sm" data-ql="${esc(x.label)}" data-qk="${x.kind}">🏷️ Tag owner</button></td></tr>`,
+    {cols:6, empty:'<tr><td colspan="6" class="sub">Nothing left to close on this kind of route. 🎉</td></tr>',
+     wire:tb=>tb.querySelectorAll('[data-ql]').forEach(b=>b.onclick=()=>showQuickAssign([{kind:b.dataset.qk,label:b.dataset.ql}]))});
+}
+function renderControls(){
+  const rows=S.controls||[];
+  document.getElementById('ctlCount').textContent='('+N0(rows.length)+((S.controls_todo||0)>rows.length?' of '+N0(S.controls_todo)+' — most unowned failures first':'')+')';
+  hPaginate('ctlTbl', rows, c=>`<tr><td class="lbl">${ctlCell(c.benchmark,c.check_id,c.check_name)}<div class="sub" style="margin-top:2px">${esc(c.class_label||'')}${(c.techniques||[]).length?' · '+esc(c.techniques.join(', ')):''} · ${N0(c.routes)} routes${c.variants>1?' · '+N0(c.variants)+' check variants':''}</div></td><td>${rating(c.rating)}</td><td><b>${N0(c.owned_failed)}</b> / ${N0(c.failed)}</td><td>${pc(c.owned,c.results)}% <span class="sub">of ${N0(c.results)}</span></td><td><span class="badge ${BADGE[c.status]||''}">${c.status==='unowned'?'no owner':esc(c.status)}</span>${(c.owners||[]).length?'<div class="sub" style="margin-top:3px">'+esc(c.owners.join(', '))+(c.more_owners?' +'+c.more_owners:'')+'</div>':''}</td><td style="white-space:nowrap"><button class="btn sm" data-ql="${esc(c.label)}" data-qk="control" title="Tag an owner on this one control (its Control route)">🏷️ Tag owner</button></td></tr>`,
+    {cols:6, empty:'<tr><td colspan="6" class="sub">Every control is fully owned. 🎉</td></tr>',
+     wire:tb=>tb.querySelectorAll('[data-ql]').forEach(b=>b.onclick=()=>showQuickAssign([{kind:'control',label:b.dataset.ql}]))});
+}
+
+/* ===== 🍩 Ownership coverage (the Exposure Routes donuts) ===== */
+function donut(val,total,label,color,sub){
+  const pct=total>0?Math.round(val/total*100):0, r=34, C=2*Math.PI*r, off=C*(1-(total>0?val/total:0));
+  return `<div style="text-align:center;min-width:150px"><svg width="92" height="92" viewBox="0 0 92 92">
+    <circle cx="46" cy="46" r="${r}" fill="none" stroke="var(--panel-2)" stroke-width="10"/>
+    <circle cx="46" cy="46" r="${r}" fill="none" stroke="${color}" stroke-width="10" stroke-linecap="round" stroke-dasharray="${C}" stroke-dashoffset="${off}" transform="rotate(-90 46 46)"/>
+    <text x="46" y="50" text-anchor="middle" font-size="19" font-weight="800" fill="var(--ink)">${pct}%</text></svg>
+    <div style="font-weight:600;font-size:13px">${label}</div><div class="sub" style="font-size:11.5px">${sub!=null?sub:(N0(val)+' / '+N0(total))}</div></div>`; }
+function coverRender(){
+  const k=S.kpi||{}, bk=k.by_kind||{}, b=x=>bk[x]||{};
+  const wbar=(a,bb,label,color)=>{ const p=a>0?Math.round(bb/a*100):0; return `<div style="min-width:230px;flex:1"><div class="toolbar" style="margin:0 0 4px;justify-content:space-between"><span class="sub">${label}</span><b>${N0(a)} → ${N0(bb)}</b></div><div style="height:12px;border-radius:99px;background:var(--panel-2);overflow:hidden"><div style="height:100%;width:${Math.max(p,2)}%;background:${color};border-radius:99px"></div></div></div>`; };
+  const rr=k.controls>b('benchmark').routes?Math.round((1-b('benchmark').routes/k.controls)*100):0;
+  document.getElementById('cover').innerHTML='<div style="display:flex;gap:30px;flex-wrap:wrap;justify-content:center;align-items:center;padding:6px 0">'
+    +donut(k.controls_owned,k.controls,'Controls fully owned','#a78bfa')
+    +donut(k.failed_owned,k.failed,'Failing results owned','var(--ok)')
+    +donut(k.assets_closed,k.assets_failing,'Failing assets closed','#6ea8ff',`${N0(k.assets_closed)} of ${N0(k.assets_failing)} — every failure owned`)
+    +'</div><div style="border-top:1px solid var(--line);margin-top:8px;padding-top:12px">'
+    +`<div class="toolbar" style="margin:0 0 6px;justify-content:center;gap:8px"><b>🗂️ Routes fully owned, by kind</b><span class="sub">a route is owned when every control on it is</span></div>`
+    +'<div style="display:flex;gap:30px;flex-wrap:wrap;justify-content:center;align-items:center">'
+    +donut(b('benchmark').owned,b('benchmark').routes,'Benchmarks','#a78bfa')
+    +donut(b('framework').owned,b('framework').routes,'Framework controls','#6ea8ff')
+    +donut(b('technique').owned,b('technique').routes,'ATT&amp;CK techniques','var(--ok)')
+    +donut(b('tactic').owned,b('tactic').routes,'ATT&amp;CK tactics','#e7c66b')+'</div></div>'
+    +'<div style="border-top:1px solid var(--line);margin-top:8px;padding-top:12px">'
+    +'<div class="toolbar" style="margin:0 0 8px;justify-content:center;gap:8px"><b>⚡ Workload reduction</b>'
+    +(rr?`<span class="chip" style="color:var(--ok);border-color:rgba(52,211,153,.5)">${rr}% fewer items to own by benchmark</span>`:'')+'</div>'
+    +'<div style="display:flex;gap:26px;flex-wrap:wrap;justify-content:center">'
+    +wbar(k.controls||0,b('benchmark').routes||0,'Controls → benchmarks','var(--ok)')
+    +wbar(k.controls||0,b('tactic').routes||0,'Controls → ATT&CK tactics','#e7c66b')
+    +wbar(k.controls||0,b('exposure').routes||0,'Controls → exposure classes','#6ea8ff')+'</div>'
+    +'<p class="sub" style="text-align:center;margin:8px 0 0">Assigning ownership by <b>route</b> instead of per control collapses the decisions — one owner per benchmark or tactic covers every control on it.</p></div>'
+    +(!k.assets_tagged?'<p class="sub" style="text-align:center;margin-top:8px">No <span class="tagval">Control Owner</span> tags in navi.db yet — tag owners above, then <b>↻ Sync navi.db</b>.</p>'
+      :`<p class="sub" style="text-align:center;margin-top:8px">${N0(k.assets_tagged)} asset(s) carry a Control Owner tag.</p>`);
+}
+
+/* ===== 🔀 Ownership Sankey — the Exposure Routes Sankey over compliance routes ===== */
+let SNK_KIND='benchmark', SNK_LAST=null; const SNK_UN='⛔ Unassigned';
+const SNK_SC={owned:'var(--ok)',partial:'#e7c66b',unowned:'#f43f5e'};
+function snkKinds(){ const r=S.routes||{}, cnt={}; KINDS.forEach(x=>cnt[x]=(r[x]||[]).length);
+  if(!(r[SNK_KIND]||[]).length){ const f=KINDS.find(x=>(r[x]||[]).length); if(f) SNK_KIND=f; }
+  kindChips('snkKinds', SNK_KIND, cnt, k=>{ SNK_KIND=k; snkKinds(); snkRender(); }); }
+function snkRender(){ const wrap=document.getElementById('snkGraph'); if(!S){ wrap.innerHTML=''; return; }
+  const N=parseInt(document.getElementById('snkTop').value||'15',10), met=document.getElementById('snkMet').value;
+  const tot=it=>met==='failed'?(it.failed||0):(it.results||0), own=it=>met==='failed'?(it.owned_failed||0):(it.owned||0), sh=it=>met==='failed'?it.owner_fail:it.owner_all;
+  const items=((S.routes||{})[SNK_KIND]||[]).filter(it=>tot(it)>0).sort((a,b)=>tot(b)-tot(a)).slice(0,N);
+  if(!items.length){ wrap.innerHTML='<p class="sub" style="padding:14px">No '+esc(KLL[SNK_KIND])+' with '+(met==='failed'?'failing results':'results')+' to chart.</p>'; SNK_LAST=null; return; }
+  const links=[], ownerTot={};
+  items.forEach((it,fi)=>{ const T=tot(it), O=Math.min(T,own(it)), un=T-O, s=sh(it)||{}, sT=Object.values(s).reduce((a,b)=>a+b,0);
+    if(O>0&&sT>0) Object.keys(s).forEach(o=>{ const v=O*s[o]/sT; if(v>0){ links.push({fi,to:o,v,kind:'owned'}); ownerTot[o]=(ownerTot[o]||0)+v; } });
+    if(un>0){ links.push({fi,to:SNK_UN,v:un,kind:'un'}); ownerTot[SNK_UN]=(ownerTot[SNK_UN]||0)+un; } });
+  SNK_LAST={items,links,met};
+  const owners=Object.keys(ownerTot).sort((a,b)=>{ if(a===SNK_UN)return 1; if(b===SNK_UN)return -1; return ownerTot[b]-ownerTot[a]; });
+  const sumL=items.reduce((s,it)=>s+tot(it),0), sumR=owners.reduce((s,o)=>s+ownerTot[o],0);
+  const gap=8, maxNodes=Math.max(items.length,owners.length), bandH=Math.max(340,maxNodes*26);
+  const scale=(bandH-Math.max(items.length-1,owners.length-1)*gap)/Math.max(sumL,sumR,1);
+  const top=24, leftX=260, rightX=570, W=820, nodeW=11;
+  const lY={},lH={}; let yy=top; items.forEach((it,i)=>{ const h=Math.max(3,tot(it)*scale); lY[i]=yy; lH[i]=h; yy+=h+gap; });
+  const rY={},rH={}; let ry=top; owners.forEach(o=>{ const h=Math.max(3,ownerTot[o]*scale); rY[o]=ry; rH[o]=h; ry+=h+gap; });
+  const H=Math.max(yy,ry)+14, lOff={},rOff={}; let ribbons='';
+  links.forEach(lk=>{ const th=Math.max(1,lk.v*scale), sy=lY[lk.fi]+(lOff[lk.fi]||0)+th/2; lOff[lk.fi]=(lOff[lk.fi]||0)+th;
+    const dy=rY[lk.to]+(rOff[lk.to]||0)+th/2; rOff[lk.to]=(rOff[lk.to]||0)+th; const mx=(leftX+nodeW+rightX)/2, c=lk.kind==='un'?'#f43f5e':'var(--ok)';
+    ribbons+='<path d="M'+(leftX+nodeW)+' '+sy.toFixed(1)+' C '+mx+' '+sy.toFixed(1)+', '+mx+' '+dy.toFixed(1)+', '+rightX+' '+dy.toFixed(1)+'" fill="none" stroke="'+c+'" stroke-opacity="0.42" stroke-width="'+th.toFixed(1)+'" data-i="'+lk.fi+'" data-o="'+esc(lk.to)+'"/>'; });
+  const short=s=>{s=String(s);return s.length>32?(s.slice(0,31)+'…'):s;}; let ln='',rn='';
+  const tip=it=>it.label+(it.title?' — '+it.title:'')+' · '+it.status+' · '+N0(it.controls_owned)+'/'+N0(it.n_controls)+' controls owned · '+N0(it.owned_failed)+'/'+N0(it.failed)+' failing results owned'+((it.direct||[]).length?' · assigned directly to '+it.direct.join(', '):' · no Control Owner tag of its own');
+  items.forEach((it,i)=>{ const c=SNK_SC[it.status]||'#888'; ln+='<g class="xsl" data-i="'+i+'" style="cursor:pointer"><title>'+esc(tip(it))+'</title><rect x="'+leftX+'" y="'+lY[i].toFixed(1)+'" width="'+nodeW+'" height="'+lH[i].toFixed(1)+'" rx="2" fill="'+c+'"/><text x="'+(leftX-8)+'" y="'+(lY[i]+lH[i]/2+4).toFixed(1)+'" text-anchor="end" font-size="12" fill="var(--ink)">'+esc(short(it.short||it.name))+'</text><text x="'+(leftX-8)+'" y="'+(lY[i]+lH[i]/2+16).toFixed(1)+'" text-anchor="end" font-size="9.5" fill="var(--mut)">'+N0(own(it))+'/'+N0(tot(it))+'</text></g>'; });
+  owners.forEach(o=>{ const nc=o===SNK_UN?'#f43f5e':'var(--accent)'; rn+='<g class="xso" data-o="'+esc(o)+'" style="cursor:pointer"><rect x="'+rightX+'" y="'+rY[o].toFixed(1)+'" width="'+nodeW+'" height="'+rH[o].toFixed(1)+'" rx="2" fill="'+nc+'"/><text x="'+(rightX+nodeW+8)+'" y="'+(rY[o]+rH[o]/2+4).toFixed(1)+'" font-size="12" font-weight="600" fill="'+nc+'">'+esc(o)+' <tspan font-weight="400" fill="var(--mut)">'+N0(Math.round(ownerTot[o]))+'</tspan></text></g>'; });
+  wrap.innerHTML='<svg viewBox="0 0 '+W+' '+H+'" width="100%" style="min-width:700px"><text x="'+leftX+'" y="14" text-anchor="end" font-size="10.5" fill="var(--mut)">'+esc(KL[SNK_KIND].toUpperCase())+' →</text><text x="'+(rightX+nodeW)+'" y="14" font-size="10.5" fill="var(--mut)">OWNERS</text>'+ribbons+ln+rn+'</svg>';
+  const svg=wrap.querySelector('svg'), pth=svg.querySelectorAll('path');
+  const hi=pred=>pth.forEach(p=>p.setAttribute('stroke-opacity',pred(p)?0.9:0.05)), reset=()=>pth.forEach(p=>p.setAttribute('stroke-opacity','0.42'));
+  svg.querySelectorAll('.xsl').forEach(g=>{ g.onmouseenter=()=>hi(p=>p.dataset.i===g.dataset.i); g.onmouseleave=reset;
+    g.onclick=()=>{ const it=items[+g.dataset.i]; if(it) showQuickAssign([{kind:it.kind,label:it.label}]); }; });
+  svg.querySelectorAll('.xso').forEach(g=>{ g.onmouseenter=()=>hi(p=>p.dataset.o===g.dataset.o); g.onmouseleave=reset;
+    g.onclick=()=>{ const el=document.getElementById(g.dataset.o===SNK_UN?'gapCard':'ownersCard'); if(el) el.scrollIntoView({behavior:'smooth'}); }; });
+}
+function snkUnmatched(){ const el=document.getElementById('snkUnmatched'), u=S.unmatched||[];
+  if(!u.length){ el.innerHTML=''; return; }
+  el.innerHTML='<div class="callbox" style="border-left:3px solid var(--warn,#e7c66b)"><b style="color:var(--warn,#e7c66b)">⚠ '+u.length+' Control Owner tag label'+(u.length>1?'s':'')+' match no route</b>'
+    +'<p class="sub" style="margin:4px 0 8px">These tags ARE in navi.db, but the part before <span class="mono">": "</span> doesn\'t name a route in this run — typed by hand, or the benchmark / reference changed. Tag the closest route below (the old tag is kept).</p>'
+    +'<table><thead><tr><th>Tag label</th><th>Owner(s)</th><th>Assets</th><th>Closest route</th></tr></thead><tbody>'
+    +u.map(x=>`<tr><td class="lbl"><span class="tagval">${esc(x.name)}</span></td><td>${esc((x.owners||[]).join(', '))}</td><td>${N0(x.assets)}</td><td>${(x.suggestions||[]).length?x.suggestions.map(s=>`<button class="btn ghost sm" data-ul="${esc(s)}" data-uo="${esc((x.owners||[])[0]||'')}">🏷️ Tag ${esc(s)}</button>`).join(' '):'<span class="sub">no close route</span>'}</td></tr>`).join('')+'</tbody></table></div>';
+  el.querySelectorAll('[data-ul]').forEach(b=>b.onclick=()=>{ showQuickAssign([{kind:'',label:b.dataset.ul}]); document.getElementById('qaOwner').value=b.dataset.uo||''; });
+}
+
+/* ===== 🧵 Ownership graph — the Ownership Map's threads, over compliance routes ===== */
+let GR_KIND='benchmark', GR_LAST=null;
+const grOwned=it=>Object.keys(it.owner_all||{}).length>0;
+function grKinds(){ const r=S.routes||{}, cnt={}; KINDS.forEach(x=>cnt[x]=(r[x]||[]).filter(grOwned).length);
+  if(!cnt[GR_KIND]){ const f=KINDS.find(x=>cnt[x]); if(f) GR_KIND=f; }
+  kindChips('grKinds', GR_KIND, cnt, k=>{ GR_KIND=k; grKinds(); grRender(); }); }
+function grRender(){ const wrap=document.getElementById('grGraph'), note=document.getElementById('grNote'); if(!S){ wrap.innerHTML=''; return; }
+  const N=parseInt(document.getElementById('grTop').value||'15',10);
+  const all=((S.routes||{})[GR_KIND]||[]), owned=all.filter(grOwned);
+  const items=owned.slice().sort((a,b)=>(b.results||0)-(a.results||0)).slice(0,N);
+  const none=all.length-owned.length;
+  note.innerHTML=all.length?(N0(owned.length)+' of '+N0(all.length)+' '+esc(KLL[GR_KIND])+' have an owner'+(none?' · <a href="#gapCard">'+N0(none)+' with none → Close the gap</a>':'')+(owned.length>items.length?' · showing the '+N0(items.length)+' with the most results':'')):'';
+  if(!items.length){ wrap.innerHTML='<p class="sub" style="padding:14px">No '+esc(KLL[GR_KIND])+' have an owner yet — tag owners from Close the gap or ✨ Ask, <b>↻ Sync navi.db</b>, then <b>▶ Run</b>.</p>'; GR_LAST=null; return; }
+  const ownersOf=it=>Object.keys(it.owner_all||{}).sort((a,b)=>(it.owner_all[b]||0)-(it.owner_all[a]||0));
+  const owners=[...new Set(items.flatMap(ownersOf))].sort((a,b)=>a.localeCompare(b));
+  const rowH=30, top=18, leftX=270, rightX=570, W=800, H=top+Math.max(items.length,owners.length)*rowH+14;
+  const iy={}, oy={}; items.forEach((it,i)=>iy[i]=top+i*rowH+rowH/2); owners.forEach((o,i)=>oy[o]=top+i*rowH+rowH/2);
+  const short=x=>{ x=String(x); return x.length>30?(x.slice(0,29)+'…'):x; };
+  let threads='', nodes=''; const links=[];
+  items.forEach((it,i)=>{ const c=SNK_SC[it.status]||'#888', dir=new Set(it.direct||[]);
+    ownersOf(it).forEach(o=>{ const d=dir.has(o), y1=iy[i], y2=oy[o], mx=(leftX+rightX)/2; links.push({i,o,direct:d,results:it.owner_all[o]||0});
+      threads+=`<path d="M${leftX} ${y1} C ${mx} ${y1}, ${mx} ${y2}, ${rightX} ${y2}" fill="none" stroke="${c}" stroke-opacity="0.5" stroke-width="${d?1.8:1.4}"${d?'':' stroke-dasharray="5 4"'} data-i="${i}" data-o="${esc(o)}"><title>${esc(o+(d?' — assigned directly to ':' — covers through another route: ')+it.label+' · '+N0(it.owner_all[o]||0)+' results')}</title></path>`; }); });
+  items.forEach((it,i)=>{ const y=iy[i], c=SNK_SC[it.status]||'#888';
+    nodes+=`<g class="grn" data-i="${i}" style="cursor:pointer"><title>${esc(it.label+(it.title?' — '+it.title:'')+' · '+it.status+' · '+N0(it.controls_owned)+'/'+N0(it.n_controls)+' controls owned')}</title>
+      <rect x="6" y="${y-11}" width="${leftX-14}" height="22" rx="6" fill="var(--panel-2)" stroke="${c}" stroke-width="1.4"/>
+      <circle cx="18" cy="${y}" r="4" fill="${c}"/>
+      <text x="30" y="${y+4}" font-size="12" fill="var(--ink)">${esc(short(it.short||it.name))}</text>
+      <text x="${leftX-20}" y="${y+4}" text-anchor="end" font-size="10.5" fill="var(--mut)">${N0(it.controls_owned)}/${N0(it.n_controls)}</text></g>`; });
+  owners.forEach(o=>{ const y=oy[o], n=links.filter(l=>l.o===o).length;
+    nodes+=`<g class="gro" data-o="${esc(o)}" style="cursor:pointer"><rect x="${rightX}" y="${y-11}" width="${W-rightX-6}" height="22" rx="11" fill="rgba(214,248,76,.10)" stroke="var(--accent)" stroke-width="1.3"/>
+      <text x="${rightX+14}" y="${y+4}" font-size="12" font-weight="600" fill="var(--accent)">${esc(short(o))} <tspan font-weight="400" fill="var(--mut)">${n}</tspan></text></g>`; });
+  wrap.innerHTML=`<svg viewBox="0 0 ${W} ${H}" width="100%" style="min-width:640px;font-family:inherit">
+    <text x="6" y="11" font-size="10.5" fill="var(--mut)">${esc(KL[GR_KIND].toUpperCase())} · controls owned</text>
+    <text x="${rightX}" y="11" font-size="10.5" fill="var(--mut)">CONTROL OWNERS · routes</text>${threads}${nodes}</svg>`;
+  GR_LAST={items,links};
+  const svg=wrap.querySelector('svg'), pth=svg.querySelectorAll('path');
+  const hi=pred=>pth.forEach(p=>{ const on=pred(p); p.setAttribute('stroke-opacity',on?'0.95':'0.06'); p.setAttribute('stroke-width',on?'2.4':'1.2'); });
+  const reset=()=>pth.forEach(p=>{ p.setAttribute('stroke-opacity','0.5'); p.setAttribute('stroke-width',p.getAttribute('stroke-dasharray')?'1.4':'1.8'); });
+  svg.querySelectorAll('.grn').forEach(g=>{ g.onmouseenter=()=>hi(p=>p.dataset.i===g.dataset.i); g.onmouseleave=reset;
+    g.onclick=()=>{ const it=items[+g.dataset.i]; if(it) showQuickAssign([{kind:it.kind,label:it.label}]); }; });
+  svg.querySelectorAll('.gro').forEach(g=>{ g.onmouseenter=()=>hi(p=>p.dataset.o===g.dataset.o); g.onmouseleave=reset;
+    g.onclick=()=>{ const el=document.getElementById('ownersCard'); if(el) el.scrollIntoView({behavior:'smooth'}); }; });
+  setNavCount('grCard', N0(owners.length)+' owners');
+}
+
+/* ===== ⛔ Ownerless Risk ===== */
+function renderOwnerless(){ const rows=S.ownerless_assets||[];
+  hPaginate('olTbl', rows, a=>`<tr><td><b>${esc(a.hostname||a.ip||a.asset_uuid)}</b> <span class="sub mono">${esc(a.hostname?a.ip:'')}</span></td><td><b>${N0(a.failed)}</b></td><td>${a.tagged?'<span class="badge b-planned">tagged — not on its failing controls</span>':'<span class="sub">none</span>'}</td><td><a class="btn ghost sm" href="/agents/compliance_asset/page.html?asset=${encodeURIComponent(a.asset_uuid)}" title="Open its audit results in Compliance Drill-down">🔍 Drill down</a></td></tr>`,
+    {cols:4, empty:'<tr><td colspan="4" class="sub">No ownerless failing assets. 🎉</td></tr>'}); }
+
+/* ===== 👥 Owners (directory shared with Exposure Routes) + workload ===== */
+let _up=0,_gp=0; const _PG=20;
+async function loadOwners(refresh){ let o; try{ o=await API.post('owners',{refresh:!!refresh}); }catch(e){ o=null; }
+  OWN=(o&&o.owners)||[]; document.getElementById('ownerList').innerHTML=OWN.slice(0,2000).map(x=>`<option value="${esc(x.name)}">${esc(x.type)}${x.detail?' · '+esc(x.detail):''}</option>`).join('');
+  renderOwners(); if(S) renderGlanceAll(); }
+function pager(elId,page,total,onGo){ const el=document.getElementById(elId); if(!el)return;
+  if(total<=_PG){ el.innerHTML=''; return; } const pages=Math.max(1,Math.ceil(total/_PG));
+  el.innerHTML='<button class="btn ghost sm" '+(page<=0?'disabled':'')+' data-x="p">← Prev</button><span class="sub" style="align-self:center;margin:0 10px">Page '+(page+1)+' / '+pages+'</span><button class="btn ghost sm" '+(page>=pages-1?'disabled':'')+' data-x="n">Next →</button>';
+  const pb=el.querySelector('[data-x=p]'); if(pb)pb.onclick=()=>onGo(Math.max(0,page-1));
+  const nb=el.querySelector('[data-x=n]'); if(nb)nb.onclick=()=>onGo(Math.min(pages-1,page+1)); }
+function renderOwners(){ const q=(document.getElementById('ownerQ').value||'').toLowerCase();
+  const match=o=>!q||(o.name+' '+o.type+' '+(o.detail||'')).toLowerCase().includes(q);
+  const users=OWN.filter(o=>o.type==='user'&&match(o)), groups=OWN.filter(o=>o.type!=='user'&&match(o));
+  document.getElementById('ownersCount').textContent='('+(users.length+groups.length)+(q?' of '+OWN.length:'')+')';
+  _up=Math.min(_up,Math.max(0,Math.ceil(users.length/_PG)-1)); _gp=Math.min(_gp,Math.max(0,Math.ceil(groups.length/_PG)-1));
+  document.getElementById('usersCount').textContent='('+users.length+')'; document.getElementById('groupsCount').textContent='('+groups.length+')';
+  const us=users.slice(_up*_PG,(_up+1)*_PG), gs=groups.slice(_gp*_PG,(_gp+1)*_PG);
+  document.querySelector('#usersTbl tbody').innerHTML=us.length?us.map(o=>`<tr><td><b>${esc(o.name)}</b>${o.enabled===false?' <span class="sub">(disabled)</span>':''}</td><td class="sub">${esc(o.detail||'')}</td></tr>`).join(''):'<tr><td colspan="2" class="sub">No users'+(OWN.length?' match':' — the directory comes from navi explore info (↻ Refresh owners)')+'.</td></tr>';
+  document.querySelector('#groupsTbl tbody').innerHTML=gs.length?gs.map(o=>`<tr><td><b>${esc(o.name)}</b></td><td><span class="chip">${esc(o.type)}</span></td><td class="sub">${esc(o.detail||'')}</td></tr>`).join(''):'<tr><td colspan="3" class="sub">No groups match.</td></tr>';
+  pager('usersPager',_up,users.length,p=>{_up=p;renderOwners();}); pager('groupsPager',_gp,groups.length,p=>{_gp=p;renderOwners();});
+  setNavCount('ownersCard', N0(OWN.length)); }
+function renderLoad(){ const L=S.owner_load||[], el=document.getElementById('loadTbl');
+  if(!L.length){ el.innerHTML='<p class="sub">No Control Owner tags yet — nobody carries compliance work.</p>'; return; }
+  el.innerHTML='<h3 style="margin:0 0 6px;font-size:15px">⚖ Workload — owners with Control Owner tags</h3><table id="loadT"><thead><tr><th>Owner</th><th>Routes assigned</th><th>Assets</th><th>Failing results owned</th></tr></thead><tbody></tbody></table>';
+  hPaginate('loadT', L, x=>`<tr><td><b>${esc(x.owner)}</b></td><td>${N0(x.routes)} <span class="sub">${esc(Object.entries(x.kinds||{}).map(([k,v])=>v+' '+K1[k]).join(' · '))}</span></td><td>${N0(x.assets)}</td><td>${N0(x.failed_owned)}</td></tr>`,{cols:4}); }
+
+/* ===== the write: one route + owner, the confirm names the asset count ===== */
+async function pollJobs(ids, timeoutMs=25000){
+  const want=[...new Set((ids||[]).filter(x=>x!=null).map(String))]; let map={}; if(!want.length)return map; const t0=Date.now();
+  while(Date.now()-t0<timeoutMs){ let o; try{ o=await jpost('/api/explore/tag_jobs',{}); }catch(e){ break; }
+    map={}; (o.jobs||[]).forEach(j=>{ map[String(j.id)]=j; });
+    if(!want.filter(id=>{const j=map[id];return !j||(j.status!=='done'&&j.status!=='error');}).length) break;
+    await new Promise(r=>setTimeout(r,900)); }
+  return map; }
+async function sendTag(lbl, owner){
+  let o; try{ o=await API.post('tag',{label:lbl,owner,confirm:true}); }catch(e){ o={ok:false,error:e.message}; }
+  return o||{ok:false,error:'no answer'}; }
+function jobsOutcome(o, jm){ const ids=(o.job_ids||[]).map(String); let done=0,failed=0;
+  ids.forEach(id=>{ const j=jm[id]; if(!j)return; if(j.status==='done'&&j.ok!==false&&!(j.result&&j.result.warning))done++; else if(j.status==='error')failed++; });
+  return {ids,done,failed}; }
+
+/* ===== quick assign (from Close the gap, the controls list, the Sankey) ===== */
+let QA=[], QA_BUSY=false;
+function showQuickAssign(items){ QA=(items||[]).filter(x=>x&&x.label); if(!QA.length)return;
+  document.getElementById('quickCard').style.display='';
+  document.getElementById('qaScope').textContent='· '+QA.length+' route'+(QA.length===1?'':'s')+(tagScope()?' · tag '+tagScopeLabel():'');
+  document.getElementById('qaName').innerHTML='Tagging writes <span class="tagval">Control Owner : &lt;route code&gt;: &lt;owner&gt;</span> (a short code for the route, so the value fits Tenable\'s 50 characters; owners up to 34 characters, no commas) on every asset the route\'s controls run on (passed, failed or warning), so a result that starts failing is already owned. Gated; paged at 1,999 assets per navi job.';
+  document.getElementById('qaTargets').innerHTML='<div style="max-height:200px;overflow:auto;border:1px solid var(--line);border-radius:8px">'
+    +QA.map((x,i)=>`<div style="display:flex;justify-content:space-between;gap:8px;padding:5px 9px;border-bottom:1px solid var(--line);font-size:12.5px"><span class="mono">${esc(x.label)}</span><span id="qast-${i}" class="sub">pending</span></div>`).join('')+'</div>';
+  flashClear('qaFlash'); const inp=document.getElementById('qaOwner'); inp.focus();
+  document.getElementById('quickCard').scrollIntoView({behavior:'smooth',block:'center'}); }
+async function qaApply(){ if(QA_BUSY)return; QA_BUSY=true; try{ await _qaApply(); } finally{ QA_BUSY=false; } }
+async function _qaApply(){ if(!QA.length)return; const owner=(document.getElementById('qaOwner').value||'').trim();
+  if(!owner){ flash('qaFlash','Enter an owner (user or group).','warn'); return; }
+  await testRunStatus();
+  flash('qaFlash','<span class="spin"></span> counting the assets each route covers…','run');
+  const pv=[]; for(const x of QA){ let o; try{ o=await API.post('preview',{label:x.label,owner}); }catch(e){ o={ok:false}; } pv.push(o); }
+  const bad=pv.findIndex(o=>!o.ok); if(bad>=0){ flash('qaFlash','✗ '+esc(pv[bad].error||'preview failed'),'crit'); return; }
+  const tot=pv.reduce((s,o)=>s+(o.assets||0),0);
+  if(!confirm('Tag '+tagCat('Control Owner')+' : <route code>: '+(pv[0].owner||owner)+' on '+N0(tot)+' asset-tag pair'+(tot===1?'':'s')+' across '+QA.length+' route'+(QA.length===1?'':'s')+'?\n\n'
+    +QA.slice(0,12).map((x,i)=>'• '+x.label+' → '+tagCat('Control Owner')+' : '+pv[i].value+' ('+N0(pv[i].assets)+' asset'+(pv[i].assets===1?'':'s')+', '+N0(pv[i].controls)+' control'+(pv[i].controls===1?'':'s')+(pv[i].current&&pv[i].current.length?'; now owned by '+pv[i].current.join(', '):'')+')').join('\n')
+    +(QA.length>12?'\n• … +'+(QA.length-12)+' more':'')+SCOPE_NOTE()+GATE_NOTE())) { flashClear('qaFlash'); return; }
+  const jobs={}; let q=0;
+  for(let i=0;i<QA.length;i++){ const st=document.getElementById('qast-'+i); const o=await sendTag(QA[i].label, owner);
+    if(o.ok||o.queued){ q++; jobs[i]=o; if(st) st.textContent='queued'+(o.job_ids&&o.job_ids.length>1?' ('+o.job_ids.length+' pages)':''); }
+    else if(st){ st.textContent='✗ '+(o.error||o.message||'rejected'); st.style.color='var(--crit)'; } }
+  flash('qaFlash','<span class="spin"></span> queued '+q+' — waiting on the background worker…','run');
+  const jm=await pollJobs(Object.values(jobs).flatMap(o=>o.job_ids||[])); let done=0, failed=0;
+  Object.entries(jobs).forEach(([i,o])=>{ const r=jobsOutcome(o,jm), st=document.getElementById('qast-'+i);
+    if(r.failed){ failed++; if(st){ st.textContent='✗ failed — Tagging log'; st.style.color='var(--crit)'; } }
+    else if(r.done===r.ids.length&&r.ids.length){ done++; if(st){ st.textContent='✓ tagged '+N0(o.asset_count)+' assets'; st.style.color='var(--ok)'; } }
+    else if(st) st.textContent='running… (Tagging log)'; });
+  flash('qaFlash','Tagged '+done+(failed?', '+failed+' failed':'')+' of '+QA.length+' → '+esc(owner)+'. <b>↻ Sync navi.db</b> (Ownership coverage), then <b>▶ Run</b> to watch the gaps close. <a href="/web/tags-log.html">Tagging log</a>', failed?'warn':'ok'); }
+
+/* ===== ✨ Ask ===== */
+async function interpret(){ const prompt=document.getElementById('prompt').value.trim();
+  if(!prompt) return flash('mapFlash','Describe who owns which controls first.','crit');
+  flash('mapFlash','<span class="spin"></span> resolving routes and owners…','run');
+  let o; try{ o=await API.post('interpret',{prompt}); }catch(e){ o={ok:false,error:e.message}; }
+  if(!o.ok){ flash('mapFlash','✗ '+esc(o.error||o.message||'failed')+((o.rejected||[]).length?'<br><span class="sub">'+o.rejected.slice(0,6).map(esc).join(' · ')+'</span>':''),'crit'); return; }
+  MAP=o.mappings||[];
+  const rej=(o.rejected||[]).length?' · not matched: '+o.rejected.slice(0,5).map(esc).join(' · '):'';
+  if(MAP.length) flash('mapFlash',(o.model?'✨ the model mapped ':'Matched ')+MAP.length+' route'+(MAP.length===1?'':'s')+(o.truncated?' (first 500 shown)':'')+rej+'. Review, then 🏷️ Tag.', rej?'warn':'ok');
+  else flash('mapFlash','No route matched'+rej,'warn');
+  renderMap(); }
+function renderMap(){ document.getElementById('applyAll').style.display=MAP.length?'inline-block':'none';
+  document.getElementById('mapCount').textContent=MAP.length?MAP.length+' mapping(s)':'';
+  hPageReset('mapTbl'); hPaginate('mapTbl', MAP, m=>{ const B=tagBadge('Control Owner',m.value,m._st);
+    return `<tr><td><span class="chip">${esc(m.kind)}</span></td><td class="lbl mono">${esc(m.label)}${m.title?' <span class="sub">'+esc(m.title)+'</span>':''}</td><td><span class="tagval">${esc(m.owner)}</span><div class="sub mono" title="the tag value written">${esc(m.value)}</div>${m.owner_known?'':' <span class="sub" title="not in the owner directory — tagged as typed">(as typed)</span>'}${(m.current||[]).length?'<div class="sub">now: '+esc(m.current.join(', '))+'</div>':''}</td><td class="sub">${N0(m.controls)} controls · ${N0(m.failed)} failing</td><td><span class="badge ${B.cls}">${B.label}</span></td><td>${B.done?'':`<button class="btn sm" data-m="${esc(m.label+'|'+m.owner)}">🏷️ Tag</button>`}</td></tr>`; },
+    {cols:6, empty:'<tr><td colspan="6" class="sub">Ask for a mapping to preview…</td></tr>',
+     wire:tb=>tb.querySelectorAll('button[data-m]').forEach(b=>b.onclick=()=>{ const m=MAP.find(x=>(x.label+'|'+x.owner)===b.dataset.m); if(m) applyOne(m); })}); }
+async function applyOne(m){ if(m._st==='queued'||m._st==='applied') return; await testRunStatus();
+  let pv; try{ pv=await API.post('preview',{label:m.label,owner:m.owner}); }catch(e){ pv={ok:false,error:e.message}; }
+  if(!pv.ok) return flash('mapFlash','✗ '+esc(pv.error||'preview failed'),'crit');
+  if(!confirm(m.label+'\n\nTag '+tagCat('Control Owner')+' : '+(pv.value||m.value)+' on '+N0(pv.assets)+' asset'+(pv.assets===1?'':'s')+' ('+N0(pv.controls)+' control'+(pv.controls===1?'':'s')+')?'+SCOPE_NOTE()+GATE_NOTE())) return;
+  m._st='queued'; renderMap(); flash('mapFlash','<span class="spin"></span> queueing '+esc(m.value)+'…','run');
+  const o=await sendTag(m.label, m.owner);
+  if(!(o.ok||o.queued)){ m._st=''; renderMap(); return flash('mapFlash','✗ '+esc(o.error||o.message||'rejected'),'crit'); }
+  const r=jobsOutcome(o, await pollJobs(o.job_ids||[]));
+  if(r.failed){ m._st=''; flash('mapFlash','✗ '+esc(m.value)+' — see the <a href="/web/tags-log.html">Tagging log</a>','crit'); }
+  else if(r.done===r.ids.length&&r.ids.length){ m._st='applied'; flash('mapFlash','✓ Tagged '+esc(m.value)+' on '+N0(o.asset_count)+' assets — in the <a href="/web/tags-log.html">Tagging log</a>.','ok'); }
+  else flash('mapFlash',esc(m.value)+' still running — track it in the <a href="/web/tags-log.html">Tagging log</a>.','ok');
+  renderMap(); }
+async function applyAll(){ const todo=MAP.filter(m=>!(m._st==='applied'||m._st==='queued'||tagApplied('Control Owner',m.value))); if(!todo.length) return;
+  await testRunStatus();
+  const ctl=todo.reduce((s,m)=>s+(m.controls||0),0);
+  if(!confirm('Tag '+todo.length+' '+tagCat('Control Owner')+' tag'+(todo.length===1?'':'s')+' covering '+N0(ctl)+' control-route memberships? Each tag goes on every asset its route\'s controls run on.\n\n'
+    +todo.slice(0,12).map(m=>'• '+tagCat('Control Owner')+' : '+m.value+' ('+N0(m.controls)+' controls)').join('\n')+(todo.length>12?'\n• … +'+(todo.length-12)+' more':'')+SCOPE_NOTE()+GATE_NOTE())) return;
+  const btn=document.getElementById('applyAll'); btn.disabled=true; const ids=[], sent=[];
+  for(let i=0;i<todo.length;i++){ const m=todo[i]; flash('mapFlash','<span class="spin"></span> queueing '+(i+1)+'/'+todo.length+'…','run');
+    const o=await sendTag(m.label,m.owner); if(o.ok||o.queued){ m._st='queued'; sent.push([m,o]); ids.push(...(o.job_ids||[])); } }
+  renderMap(); flash('mapFlash','<span class="spin"></span> queued '+sent.length+' — waiting on the background worker…','run');
+  const jm=await pollJobs(ids); let done=0,failed=0;
+  sent.forEach(([m,o])=>{ const r=jobsOutcome(o,jm); if(r.failed){ m._st=''; failed++; } else if(r.done===r.ids.length&&r.ids.length){ m._st='applied'; done++; } });
+  btn.disabled=false; renderMap();
+  flash('mapFlash',`✓ Applied ${done}${failed?', '+failed+' failed':''} of ${sent.length} queued Control Owner tag(s). Full detail in the <a href="/web/tags-log.html">Tagging log</a>.`, failed?'warn':'ok'); }
+
+/* ===== wiring ===== */
+document.getElementById('load').onclick=()=>load();
+document.getElementById('snkBuild').onclick=()=>load({force:true});
+document.getElementById('snkTop').onchange=()=>{ if(S) snkRender(); };
+document.getElementById('snkMet').onchange=()=>{ if(S) snkRender(); };
+document.getElementById('grTop').onchange=()=>{ if(S) grRender(); };
+document.getElementById('interpret').onclick=interpret;
+document.getElementById('applyAll').onclick=applyAll;
+document.getElementById('qaTag').onclick=qaApply;
+document.getElementById('qaOwner').addEventListener('keydown',e=>{ if(e.key==='Enter') qaApply(); });
+document.getElementById('qaSkip').onclick=()=>{ document.getElementById('quickCard').style.display='none'; QA=[]; };
+document.getElementById('ownerQ').addEventListener('input',()=>{ _up=0; _gp=0; renderOwners(); });
+document.getElementById('ownersRefresh').onclick=()=>loadOwners(true);
+document.getElementById('coverRefresh').onclick=async()=>{ const b=document.getElementById('coverRefresh'); b.disabled=true; b.textContent='↻ syncing…';
+  try{ await API.post('refresh'); }catch(e){}
+  b.disabled=false; b.textContent='↻ Sync navi.db';
+  flash('flash','navi.db assets sync is running — when it finishes, <b>▶ Run</b> rebuilds the snapshot (navi.db will have changed). <a href="/web/agent-runs.html">Runs log</a>','ok'); };
+
+mountAgentHeader({id:'compliance_routes',icon:'🗂️',name:'Compliance Routes',sub:'Compliance Routes · control owners by benchmark, framework, ATT&CK and exposure'});
+mountTagScope({agent:'compliance_routes', note:'the audit results of their assets, their Control Owner tags and coverage; the owner directory is the whole tenant'});
+hWidget('snkCard',{title:'Ownership Sankey — compliance routes → owners', visual:()=>document.querySelector('#snkGraph svg')||document.getElementById('snkGraph'),
+  columns:['route','kind','owner','results','status'],
+  note:()=>'Band thickness = '+((SNK_LAST&&SNK_LAST.met)==='results'?'all results':'failing results')+' · ⛔ Unassigned = not covered by any owner',
+  rows:()=>(SNK_LAST?SNK_LAST.links.map(l=>({route:SNK_LAST.items[l.fi].label, kind:SNK_LAST.items[l.fi].kind, owner:l.to,
+    results:Math.round(l.v*10)/10, status:SNK_LAST.items[l.fi].status||''})):[])});
+hWidget('grCard',{title:'Ownership graph — compliance routes ↔ control owners', visual:()=>document.querySelector('#grGraph svg')||document.getElementById('grGraph'),
+  columns:['route','kind','owner','assigned','results covered','status'],
+  note:()=>'Solid = assigned directly · dashed = covered through another route',
+  rows:()=>(GR_LAST?GR_LAST.links.map(l=>{ const it=GR_LAST.items[l.i]; return {route:it.label, kind:it.kind, owner:l.o,
+    assigned:l.direct?'directly':'through another route', 'results covered':l.results, status:it.status}; }):[])});
+try{ hMailAuto(); }catch(e){}
+/* explicit-run: opening the page only peeks — a cached snapshot renders, a running build re-attaches */
+(async()=>{ let o; try{ o=await API.post('snapshot',{peek:true,_nocache:true}); }catch(e){ return; }
+  if(o&&o.result) applySnap(o,true); else if(o&&o.building) waitBuild(o.building); })();
+</script>
+</body></html>

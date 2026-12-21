@@ -699,6 +699,47 @@ def owner_plan(prompt: str, routes: list[str], paths: list[str],
         return {"ok": False, "fallback": True, "message": f"LLM call failed ({e})"}
 
 
+CONTROL_OWNER_SYSTEM = (
+    "You map COMPLIANCE ROUTES to OWNERS (a user or a group) per the operator's instruction. A "
+    "compliance route groups audit controls; its label starts with its kind: 'Benchmark <audit file>', "
+    "'Framework <framework> <control>' (e.g. 'Framework 800-53 AC-2'), 'Technique <ATT&CK id>' (title = "
+    "the technique name), 'Tactic <ATT&CK tactic>', 'Exposure <control class>', or 'Control <benchmark> "
+    "<check id>'. You are given ROUTES (label, title, current owners) and OWNERS (name, type, alt). For "
+    "every route the instruction refers to, output one mapping. `match` is a route label copied EXACTLY "
+    "from the list, or a wildcard pattern over labels when the instruction names a family the list does "
+    "not spell out (e.g. 'Framework 800-53 AC-*', 'Control CIS_RHEL9 5.*', 'Framework PCI-DSS*'). Match "
+    "the owner (case-insensitive) to an entry in OWNERS by `name`, `alt` or a first name in `alt`, and "
+    "output its exact `name`; when no entry matches, output the owner exactly as the instruction names "
+    "it. 'the remaining' / 'unassigned' means routes with no current owners. Never invent routes; skip "
+    "anything no rule mentions.\n"
+    "Return ONLY JSON: {\"mappings\":[{\"match\":\"<label or pattern>\",\"owner\":\"<owner>\"}]}"
+)
+
+
+def control_owner_plan(prompt: str, routes: list, owners: list, timeout: int = 60) -> dict:
+    """NL + compliance routes + owners -> {ok, mappings:[{match, owner}]} (Compliance Routes).
+    A truncated reply keeps the mappings that came through intact."""
+    if not available():
+        return {"ok": False, "fallback": True, "message": why_unavailable()}
+    user = ("Lists (JSON):\n" + json.dumps({"routes": routes, "owners": owners}) + "\n\nInstruction:\n"
+            + (prompt or "") + "\n\nReturn ONLY the JSON described in the system prompt.")
+    try:
+        raw = _messages(CONTROL_OWNER_SYSTEM, user, max_tokens=_scaled_budget(min(len(routes), 300)),
+                        timeout=timeout)
+        truncated = False
+        try:
+            mappings = _extract_json(raw).get("mappings", [])
+        except Exception:
+            mappings = _salvage_mappings(raw)
+            truncated = True
+            if not mappings:
+                raise
+        return {"ok": True, "mappings": [{"match": m.get("match"), "owner": m.get("owner")} for m in mappings
+                                         if isinstance(m, dict) and m.get("match") and m.get("owner")],
+                "model": DEFAULT_MODEL, "truncated": truncated}
+    except Exception as e:
+        return {"ok": False, "fallback": True, "message": f"LLM call failed ({e})"}
+
 ASSET_OWNER_SYSTEM = (
     "You assign OWNERSHIP of assets from a plain-English instruction. You are given the live "
     "TAG SCHEMA (tag keys and their values, each with an asset count), the available OWNERS "

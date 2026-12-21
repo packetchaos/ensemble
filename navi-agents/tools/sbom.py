@@ -61,6 +61,8 @@ PACKAGES = {
               "why": "MCP self-test only (hounds_mcp_selftest.py)"},
     "playwright": {"license": "Apache-2.0", "scope": "excluded", "imports": ["playwright"],
                    "why": "browser tests only"},
+    "cairocffi": {"license": "BSD-3-Clause", "scope": "excluded", "imports": ["cairocffi"],
+                  "why": "redrawing icon tiles only (tools/draw_compliance_tiles.py); never imported at runtime"},
 }
 # The navi CLI and ITS declared dependencies (navi setup.py). Required: the Ensemble runs `navi …`.
 NAVI = {"name": "navi-pro", "range": ">=8.8", "repo": "https://github.com/packetchaos/Navi",

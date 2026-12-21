@@ -1,16 +1,16 @@
 {
   "bomFormat": "CycloneDX",
   "specVersion": "1.6",
-  "serialNumber": "urn:uuid:7c1612c9-8fdc-5551-81bb-3df4af578770",
+  "serialNumber": "urn:uuid:7681fa61-44f3-514d-b6f5-5875c22460f3",
   "version": 1,
   "metadata": {
-    "timestamp": "2026-12-18T07:15:28Z",
+    "timestamp": "2026-12-21T05:53:18Z",
     "tools": {
       "components": [
         {
           "type": "application",
           "name": "tools/sbom.py",
-          "version": "2.46.548"
+          "version": "2.47.556"
         }
       ]
     },
@@ -18,7 +18,7 @@
       "type": "application",
       "bom-ref": "navi-ensemble",
       "name": "navi Ensemble",
-      "version": "2.46.548",
+      "version": "2.47.556",
       "description": "Local web console of exposure-management specialists over navi.db (Tenable VM / Tenable One)",
       "supplier": {
         "name": "Casey Reid (packetchaos)"
@@ -30,7 +30,7 @@
           }
         }
       ],
-      "purl": "pkg:github/packetchaos/ensemble@2.46.548",
+      "purl": "pkg:github/packetchaos/ensemble@2.47.556",
       "externalReferences": [
         {
           "type": "vcs",
@@ -704,6 +704,32 @@
       ]
     },
     {
+      "type": "library",
+      "bom-ref": "pypi:cairocffi",
+      "name": "cairocffi",
+      "scope": "excluded",
+      "purl": "pkg:pypi/cairocffi",
+      "description": "redrawing icon tiles only (tools/draw_compliance_tiles.py); never imported at runtime",
+      "licenses": [
+        {
+          "license": {
+            "id": "BSD-3-Clause",
+            "acknowledgement": "declared"
+          }
+        }
+      ],
+      "properties": [
+        {
+          "name": "ensemble:requires",
+          "value": "unpinned"
+        },
+        {
+          "name": "ensemble:declared-in",
+          "value": "imported when present (not in requirements)"
+        }
+      ]
+    },
+    {
       "type": "platform",
       "bom-ref": "platform:cpython",
       "name": "CPython",
@@ -1161,6 +1187,7 @@
         "pypi:mcp",
         "pypi:anyio",
         "pypi:playwright",
+        "pypi:cairocffi",
         "platform:cpython",
         "font:inter",
         "font:space-grotesk",

@@ -22,6 +22,7 @@ Bands match VPR: **Critical ≥ 9 · High ≥ 7 · Medium ≥ 4 · Low** below.
 - **Assets by worst rating**: the worst 500 assets. An asset's worst CPR is what Exposure Score's compliance factor and the tag use.
 - **Benchmarks**: the flat pass rate next to an XCCDF-style risk-weighted pass rate, where each check is weighted by its control rating. When the weighted rate is lower, the dangerous checks are the ones failing.
 - **ATT&CK techniques**: threat, baseline, KEV CVEs, ransomware use and "open KEV here" for each technique the failures enable.
+- **🏷️ Tag owner** on every Fix leverage control and top finding: `Control Owner : CTL <control> <benchmark>: <owner>` on every asset the control runs on (passed, failed or warning), through Compliance Routes' `preview` / `tag` actions — the same tag Compliance Routes reads, so the control shows as owned there. Resolved straight from navi.db (all of Tenable's check variants of the control), no Compliance Routes run needed; gated, confirmed (the dialog names the exact value and asset count), paged at 1,999 per navi job; a tag view tags only its assets.
 - **Tag by band**: `Config Priority : Critical | High | Medium | Low` on each asset by its worst rating (gated; add-only; 1,999 UUIDs per navi job).
 
 ## Actions
