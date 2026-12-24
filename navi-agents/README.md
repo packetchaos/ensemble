@@ -48,7 +48,7 @@ run and starts the zero-dependency stdlib server — the reference server, whate
 (build 529). `python3 run.py fastapi` / `flask` remain opt-in alternatives behind the same
 security policy.
 
-The header shows the version, e.g. **v2.47.558** — `MAJOR.<specialists>.<build>`, where the middle
+The header shows the version, e.g. **v2.47.559** — `MAJOR.<specialists>.<build>`, where the middle
 number is the count of specialists the server discovered (`core/version.py`).
 
 **Point at your real tenant** (live data + tagging):
@@ -170,6 +170,7 @@ real call with an actionable failure reason.
 | `NAVI_TAG_TEST_RUN` / `NAVI_TAG_PREFIX` | off / `Hounds` | Settings → Test run: write every tag category as `<prefix>-<category>` (the `Hounds` default is kept so existing test tags still match). |
 | `SAMPLE_ASSETS` | auto | Asset count when building the sample fixture (`make_sample_db.py`). |
 | `HOUNDS_MCP_HTTP` / `HOUNDS_MCP_HOST` / `HOUNDS_MCP_PORT` | stdio / `127.0.0.1` / `8790` | Run the MCP server over HTTP instead of stdio — see [HOUNDS-MCP.md](HOUNDS-MCP.md). |
+| `HOUNDS_MCP_WAIT_S` / `HOUNDS_MCP_MAX_BYTES` / `HOUNDS_MCP_MAX_ROWS` / `HOUNDS_MCP_MAX_JOBS` / `HOUNDS_MCP_APPROVE_DOWNLOADS` | `25` / `200000` / `200` / `6` / `0` | MCP server: wait before a run detaches to a job, answer size cap, concurrent runs, whether MCP runs may approve live source downloads — see [HOUNDS-MCP.md](HOUNDS-MCP.md). |
 
 Every tagging specialist (manifest category Tagging or Discovery) opens with a **📋 Done so far** strip — last run, runs recorded, tag values applied, how many assets carry them in navi.db now, what's awaiting a sync, failures, emails/pushes/ACR changes, and tags already in navi.db that weren't applied from this install (`core/activity.py`; run history is kept in `tag_jobs.db`, table `runs`, capped by `NAVI_RUN_LOG_MAX`, default 20000).
 

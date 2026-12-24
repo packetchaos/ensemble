@@ -1,35 +1,41 @@
-# The Hounds MCP + Persona Artifacts
+# navi Ensemble MCP + Persona Artifacts
 
-This is the **Claude-native distribution** of The Hounds: a small MCP server that
-exposes the pack's engines as tools, and a set of thin, **persona-focused
-artifacts** that render them. The full app (`run.py`, the 40+ agent pages) stays
-the canonical product — this layer just lets Claude, Cowork, and other MCP clients
-feed off the *same* engines without re-implementing anything.
+This is the **Claude-native distribution** of navi Ensemble: an MCP server that
+exposes **every specialist** as read-only tools, and a set of thin,
+**persona-focused artifacts** that render them. The full app (`run.py`, the
+specialist pages) stays the canonical product — this layer lets Claude, Cowork and
+other MCP clients feed off the *same* engines without re-implementing anything.
+(The file is still `hounds_mcp.py` and the server id is still `hounds`, so existing
+configs and artifacts keep working.)
 
 ```
-  ┌─────────────┐ ┌─────────────┐ ┌──────────────┐ ┌───────────────┐   thin artifacts
+  ┌─────────────┐ ┌─────────────┐ ┌──────────────┐ ┌───────────────┐   thin artifacts / Claude
   │ Executive   │ │ VM Analyst  │ │ Compliance   │ │ Remediation   │   (render only)
   └──────┬──────┘ └──────┬──────┘ └──────┬───────┘ └───────┬───────┘
          └───────────────┴───────callMcpTool()──────────────┘
                                  │
                     ┌────────────▼─────────────┐
-                    │  Hounds MCP  (hounds_mcp.py)   one JSON tool per engine
+                    │  Ensemble MCP (hounds_mcp.py)  roster · describe · run · last_run · job
                     └────────────┬─────────────┘
-                                 │  imports, does NOT copy
+                                 │  core.launcher.dispatch — the console's own dispatcher
                     ┌────────────▼─────────────┐
-                    │  Engines — core/*.py      │   all 40+ agents' logic, once
+                    │  agents/*/api.py + core/  │   every specialist, discovered from its manifest
                     └────────────┬─────────────┘
                                  │
                     ┌────────────▼─────────────┐
-                    │  navi.db + navi CLI       │   reads + gated writes
+                    │  navi.db + navi CLI       │   reads here; gated writes stay in the console
                     └──────────────────────────┘
 ```
 
-**Why it's built this way.** Every MCP tool is a three-line wrapper that returns
-the *exact* payload the repo's HTTP API already serves (e.g. `hounds_scent_board`
-just returns `core.insights.scent_board()`). There is **zero logic in the MCP** —
-so an artifact rendering these tools can never drift from the app. Change an engine
-once; every surface updates. `hounds_mcp_selftest.py` asserts this on every run.
+**Why it's built this way.** `ensemble_run` doesn't call engines itself — it calls
+`core.launcher.dispatch`, the same function the console's HTTP servers call for
+`/api/<agent>/<action>`. So an MCP answer *is* the page's answer: same engine, same
+query budgets, same 5-minute read cache, same tag-scope checks, same secret scrubbing.
+The only transform is the size cap (`core.payload.cap`). The tool surface is **derived**:
+the roster comes from `agents/*/manifest.json` (core/discovery) and the read/write split
+from the launcher's own write declarations — drop a new specialist into `agents/` and
+it's on the MCP at the next start. `hounds_mcp_selftest.py` fails if the roster and
+discovery ever disagree.
 
 ---
 
@@ -37,22 +43,52 @@ once; every surface updates. `hounds_mcp_selftest.py` asserts this on every run.
 
 | File | Purpose |
 | --- | --- |
-| `hounds_mcp.py` | The MCP server. Read-only tools over the core engines. |
-| `hounds_mcp_selftest.py` | Parity + shape guardrail (tool output == core output; required keys present). |
+| `hounds_mcp.py` | The MCP server. Read-only tools over every specialist (via the console's dispatcher). |
+| `hounds_mcp_selftest.py` | Guardrail: parity (tool == core / dispatcher), artifact shape, roster == discovery, every write refused, size caps, detach + collect. |
 | `requirements-mcp.txt` | One optional dependency (`fastmcp`). The base app doesn't need it. |
 | `artifacts/hounds-exec-brief.html` | The Executive persona artifact (read-only estate brief) — reads the `hounds` tools above. |
 | `artifacts/hounds-platform.html` | The shared artifact shell (Platform / Operations) — reads the **navi** MCP (`mcp__navi__*`), not this server; writes go through navi's gated `navi_enrich_tag` / `navi_enrich_acr` behind a confirm. |
 | `artifacts/hounds-enrich.html` | The Data Enrichment artifact on the same shell — navi MCP reads, gated tag / ACR writes. |
 
-### Tools (current)
+### Tools
 
-| Tool | Engine | Read-only |
+| Tool | What it does |
+| --- | --- |
+| `ensemble_roster` | Every specialist: id, name, codename, mission, summary, its **read actions**, the write actions that stay in the console, its default run (what ▶ Run computes), tag-view support, and when it last ran in the console. Start here. |
+| `ensemble_describe(agent)` | One specialist in depth: each read action's own docstring, default run, how to scope to a tag, widgets, saved console views, README excerpt. |
+| `ensemble_run(agent, action?, params?, fresh?, wait_s?)` | Run one read action through the console's dispatcher. `action` defaults to the ▶ Run; `params` is the action's JSON body (`tag_scope`, page / drill tokens, search terms). Past `wait_s` (25 s) it answers `{pending, job_id}` and keeps running — up to the 2 h run budget. |
+| `ensemble_last_run(agent, view?)` | The specialist's last saved run from the console's server page cache — what its page shows on open, with its age. No query. |
+| `ensemble_job(job_id)` / `ensemble_jobs` / `ensemble_cancel(job_id)` | Collect, list or stop runs this server started. |
+| `ensemble_health` | Version, navi.db path / freshness / assets, real vs sample data, write gates, model provider, crown-jewel ACR, this server's limits. |
+| `hounds_exposure_overview` | Kept for the Executive artifact: `core.fused_score.overview` (Exposure Score) verbatim. |
+| `hounds_scent_board` | Kept for the Executive artifact: `core.insights.scent_board` (Ensemble Report) verbatim. |
+
+**Read-only, enforced before dispatch.** Refused: every action the launcher declares a
+write (`write_actions()`, `DESTRUCTIVE`, the write-name pattern — tags, ACR, recast /
+accept rules, scans, email, remote commands), console-state edits (dashboards, saved
+SQL, page cache, release config, planned runs), any payload carrying `confirm`,
+`armed`, `force` or `send`, and the control plane (`settings`, `hub`). A live download
+approval (`approved`, e.g. the CISA KEV catalog) is dropped unless Settings →
+Auto-approve is on or the server runs with `HOUNDS_MCP_APPROVE_DOWNLOADS=1`; the
+specialist then uses its cached / bundled source and the answer says so.
+
+**Sized for big estates.** Every answer is capped at `HOUNDS_MCP_MAX_BYTES` (200 KB) and
+`HOUNDS_MCP_MAX_ROWS` (200 rows per list); `meta.trimmed` names what was cut — page with
+the response's own tokens. Runs go on the console's job queue (`HOUNDS_MCP_MAX_JOBS`,
+default 6, at once), so a 2-hour build on a 150 GB navi.db never holds a tool call open.
+Snapshot specialists (SLA) answer `building` — call again with `{"peek": true}`.
+
+| Variable | Default | |
 | --- | --- | --- |
-| `hounds_exposure_overview` | `core.fused_score.overview` (Nemesis) — fused per-asset score, estate KPIs, factor weights, convergence. | ✅ |
-| `hounds_scent_board` | `core.insights.scent_board` (Sphinx) — exposure distribution, risk-by-Hound, detection radar, coverage funnel, CVE→Plugin→App→Path reduction, posture, blind spots. | ✅ |
+| `HOUNDS_MCP_WAIT_S` | `25` | Foreground wait before a run detaches |
+| `HOUNDS_MCP_MAX_BYTES` / `HOUNDS_MCP_MAX_ROWS` | `200000` / `200` | Answer size cap |
+| `HOUNDS_MCP_MAX_JOBS` | `6` | Concurrent MCP runs |
+| `HOUNDS_MCP_APPROVE_DOWNLOADS` | `0` | Let MCP runs approve live source downloads |
+| `HOUNDS_MCP_BUDGET` | `run` | Budget for the two Executive tools |
 
-Writes (tag / ACR / push) are **not** exposed here — those stay behind the navi
-MCP's own gates. This server cannot modify `navi.db`.
+Writes (tag / ACR / push / recast) are **not** exposed here — they stay behind the
+console's gated pages and the navi MCP's own gates. This server cannot modify `navi.db`
+or your tenant.
 
 ---
 
@@ -70,7 +106,7 @@ Verify it works before connecting anything:
 
 ```bash
 NAVI_DB_PATH=./sample_navi.db python hounds_mcp_selftest.py
-# → ALL PASSED
+# → ALL PASSED   (24 checks)
 ```
 
 > **Tip:** use a virtual environment so `fastmcp` lands on the same interpreter
@@ -115,7 +151,7 @@ Add the `hounds` block (merge alongside any existing `mcpServers`):
   "mcpServers": {
     "hounds": {
       "command": "python3",
-      "args": ["/absolute/path/to/the-hounds/navi-agents/hounds_mcp.py"],
+      "args": ["/absolute/path/to/ensemble/navi-agents/hounds_mcp.py"],
       "env": {
         "NAVI_DB_PATH": "/absolute/path/to/navi.db"
       }
@@ -166,7 +202,7 @@ Then make that URL reachable by Claude's cloud and add it under
 
 ## The persona artifacts
 
-Each artifact is a self-contained HTML page that calls the Hounds MCP via
+Each artifact is a self-contained HTML page that calls the Ensemble MCP via
 `window.cowork.callMcpTool` and renders the result. Every artifact ships with an
 **embedded sample fallback**, so it always renders (a chip shows *live* vs *demo*)
 and flips to live data the moment the `hounds` server is connected.
@@ -174,9 +210,9 @@ and flips to live data the moment the `hounds` server is connected.
 | Persona | Ships | Reads |
 | --- | --- | --- |
 | **Executive / CISO** | ✅ PoC | `hounds_scent_board`, `hounds_exposure_overview` |
-| VM Analyst | planned | KEV, attack paths, VPR/AES, software, EOL, certs, Argos |
-| Compliance Officer | planned | compliance, deep-dive, custom audit |
-| Remediation / Ops | planned | SLA, ownership, ACR, email, alerting, tag removal, C2, contract |
+| VM Analyst | planned (tools ready: `ensemble_run`) | KEV, attack paths, software, EOL, certs, Asset Dossier |
+| Compliance Officer | planned (tools ready) | compliance, Configuration Priority, Compliance Routes, drill-down |
+| Remediation / Ops | planned (tools ready) | SLA, ownership, ACR, Recast & Accept, tag removal, Remote Remediation status |
 
 The persona split is by **job**, and every one of the pack's hounds lands in
 exactly one persona (a few drill-downs, like Argos, appear in two). The mapping is
@@ -190,8 +226,9 @@ Because the artifacts consume the tools' JSON, **most engine changes propagate
 automatically** — you only touch an artifact when a *new field needs new
 rendering*. Before each release:
 
-1. `python hounds_mcp_selftest.py` — proves tool output still equals core output
-   and that every field the artifacts render is present.
+1. `python hounds_mcp_selftest.py` — proves tool output still equals core / dispatcher
+   output, every field the artifacts render is present, every specialist is on the
+   roster and every write is refused.
 2. Re-capture the embedded sample payloads if the shape changed.
 
 The repo pages remain the reference renderer; when an artifact and its repo page
@@ -201,7 +238,7 @@ disagree, the repo wins and the artifact is fixed.
 
 ## Security notes
 
-- **Read-only.** No tool here writes to `navi.db` or your tenant.
+- **Read-only.** No tool here writes to `navi.db` or your tenant; write actions and confirm-carrying payloads are refused before dispatch.
 - **Local.** By default the server is a local stdio process reading *your* `navi.db`
   from *your* machine; the HTTP mode binds `127.0.0.1` unless you opt in with
   `HOUNDS_MCP_ALLOW_REMOTE=1`.

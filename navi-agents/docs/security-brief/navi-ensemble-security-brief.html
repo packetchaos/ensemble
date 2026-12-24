@@ -102,6 +102,7 @@ footer{margin-top:48px;padding-top:12px;border-top:1px solid var(--line);font-si
   <div class="meta">
     <span>Version <b>2.44.529</b></span>
     <span>Published <b>22 November 2026</b></span>
+    <span>Updated <b>21 December 2026</b> (navi 8.9.1 secrets encryption)</span>
     <span>License <b>MIT</b> (Ensemble) · navi CLI per its own license</span>
   </div>
   <div class="facts">
@@ -144,6 +145,9 @@ Rating (ACR) changes, so Tenable One and your other tooling see the same picture
   <li><b>Findings are explainable.</b> Detection and scoring are SQL and rules. Every number opens the exact assets or
   findings behind it. An AI model, if you configure one, only helps write queries and summaries, and what it proposes is
   shown before it runs.</li>
+  <li><b>Credentials are encrypted at rest.</b> From navi 8.9.1, every secret navi keeps in navi.db (Tenable API keys,
+  SMTP and Resend keys, SSH credentials) is sealed with AES-256-GCM under a master key that never lives in navi.db. A copied
+  or backed-up database does not expose working credentials.</li>
   <li><b>You control what leaves.</b> The only required external connection is Tenable's API through navi. Model providers,
   public threat feeds and Google Fonts are listed in the SBOM with exactly what crosses.</li>
 </ul>
@@ -206,7 +210,7 @@ Rating (ACR) changes, so Tenable One and your other tooling see the same picture
   <!-- navi CLI -->
   <rect class="bx" x="300" y="356" width="250" height="80" rx="8"/>
   <text class="t" x="316" y="382">navi CLI (subprocess)</text>
-  <text class="s" x="316" y="400">holds the Tenable API keys</text>
+  <text class="s" x="316" y="400">holds Tenable keys · AES-256-GCM at rest</text>
   <text class="s" x="316" y="416">syncs navi.db · tags · ACR · mail · SSH</text>
 
   <!-- edges inside -->
@@ -261,7 +265,7 @@ commands (SSH) are made by navi itself, using settings configured in navi, and o
 <tr><td>Data layer</td><td class="plain"><code>core/db.py</code> over navi.db.</td>
 <td class="plain">Opens with <code>mode=ro</code> plus <code>PRAGMA query_only</code>. SQL written by a person or a model runs under a SQLite authorizer that denies navi's credential tables (<code>keys</code>, <code>smtp</code>, <code>ssh</code>, <code>resend</code>).</td></tr>
 <tr><td>navi CLI</td><td class="plain">The open-source Tenable CLI, called as a subprocess.</td>
-<td class="plain">Owns the Tenable API keys, SMTP and SSH settings. Its binary path and working directory cannot be set from the browser.</td></tr>
+<td class="plain">Owns the Tenable API keys, SMTP, Resend and SSH settings, stored in navi.db encrypted with AES-256-GCM (navi 8.9.1 and later). It decrypts them in its own process only when a request needs them; the Ensemble never handles them. Its binary path and working directory cannot be set from the browser.</td></tr>
 <tr><td>Browser UI</td><td class="plain">First-party HTML, CSS and JavaScript under <code>web/</code> and <code>agents/</code>.</td>
 <td class="plain">No third-party scripts or stylesheets (enforced by a test). Every value placed into a page is HTML-escaped.</td></tr>
 <tr><td>MCP server</td><td class="plain"><code>hounds_mcp.py</code>, optional, exposes the same engines to Claude and other MCP clients.</td>
@@ -297,6 +301,7 @@ commands (SSH) are made by navi itself, using settings configured in navi, and o
 <tr><td>Secrets</td><td class="plain">Keys never reach the browser: Settings shows only "set" or "not set", and every response is scrubbed of configured secret values and key-shaped strings, including provider error messages.</td><td class="plain">Store keys in the environment, or choose Ephemeral storage so they never touch disk.</td></tr>
 <tr><td>Settings that can't be changed from a browser</td><td class="plain">The navi binary path and working directory. Turning a gate on, changing navi.db's path or the model endpoint needs a browser on the console's machine and a confirmation. Changing the model endpoint clears the stored key.</td><td class="plain">Shell, <code>.env</code> or the config file, then restart.</td></tr>
 <tr><td>SQL safety</td><td class="plain">navi.db is read-only. Ad-hoc SQL from a person or a model can't read navi's credential tables, whatever the SQL looks like.</td><td class="plain">—</td></tr>
+<tr><td>Credentials at rest (navi)</td><td class="plain">navi 8.9.1+ encrypts the Tenable access and secret keys, the Resend API key, the SMTP password and the SSH password and key-file path with AES-256-GCM: a fresh 12-byte nonce per value, a 256-bit key derived from a 32-byte master key with HKDF-SHA256, and each value bound to its column name so values can't be swapped. The master key is kept outside navi.db (<code>~/.navi/navi.key</code>, created <code>0600</code> in a <code>0700</code> folder). Older plaintext and Fernet (AES-128) rows are re-encrypted in place the first time navi reads them.</td><td class="plain"><code>NAVI_ENCRYPTION_KEY</code> (from your secrets manager) or <code>NAVI_KEY_FILE</code>. Rotate with <code>navi config rotate_master_key</code>.</td></tr>
 <tr><td>File permissions</td><td class="plain"><code>umask 077</code>; caches, logs and policies written <code>0600</code>. The config file is <code>chmod 600</code> and git-ignored.</td><td class="plain">—</td></tr>
 <tr><td>Audit trail</td><td class="plain">Every tag and ACR job is recorded in the Tagging log (<code>tag_jobs.db</code>). Every navi job started from the console keeps its full output in <code>logs/navi-jobs/</code> (newest 1,000). Each specialist shows what it has applied.</td><td class="plain">Logs are local; ship them to your SIEM yourself (see limitations).</td></tr>
 <tr><td>Ignored errors</td><td class="plain">Exceptions that are deliberately ignored are counted per location and logged, with the total in <code>/api/health</code>.</td><td class="plain"><code>HOUNDS_LOG_SWALLOWED=1</code> raises them to warnings.</td></tr>
@@ -361,14 +366,27 @@ the write gate off; the console still works fully for analysis. Tagging and ACR 
 Scan launch needs scan permissions. Least privilege in Tenable is your strongest control.</div></div>
 
 <div class="faq"><div class="q">Where are credentials stored?</div>
-<div class="a">Tenable keys, SMTP and SSH settings are stored by navi (in navi.db), not by the Ensemble. Model API keys come from the environment,
+<div class="a">Tenable keys, SMTP, Resend and SSH settings are stored by navi in navi.db, not by the Ensemble. From navi 8.9.1 they are
+encrypted with AES-256-GCM; the master key is read from <code>NAVI_ENCRYPTION_KEY</code>, then <code>NAVI_KEY_FILE</code>, then
+<code>~/.navi/navi.key</code> (created automatically, <code>0600</code>). navi runs as a child of the Ensemble server and inherits its
+environment, so a key set in the server's environment reaches navi without being written to disk. Model API keys come from the environment,
 <code>.env</code>, or the Settings config file (<code>hounds.config.json</code>, <code>chmod 600</code>, plain text, git-ignored).
 Choose <b>Ephemeral</b> storage or <code>HOUNDS_CONFIG=off</code> if keys must never be written to disk. Keys are never sent to the browser.</div></div>
 
 <div class="faq"><div class="q">Could someone use the console to read the API keys out of navi.db?</div>
 <div class="a">Not through the console. SQL typed by a person or proposed by a model runs under a SQLite authorizer that denies the
 <code>keys</code>, <code>smtp</code>, <code>ssh</code> and <code>resend</code> tables, and those values are also on the response scrub list.
-Anyone with file access to navi.db on the machine can read it directly, so protect that file like any credential store.</div></div>
+With navi 8.9.1 or later, someone who copies navi.db gets only ciphertext: the credentials can't be decrypted without the master key,
+which is never stored in navi.db. Protect the master key (the <code>~/.navi/navi.key</code> file, or the secret behind
+<code>NAVI_ENCRYPTION_KEY</code>) as the credential, and treat navi.db as a sensitive tenant snapshot.</div></div>
+
+<div class="faq"><div class="q">How do we rotate the encryption key, or recover if it is lost?</div>
+<div class="a"><code>navi config rotate_master_key</code> decrypts every stored secret with the current key, then re-encrypts all of them
+under a new one; if any value fails to decrypt, nothing is changed. With a key file, the old file is kept beside it as
+<code>navi.key.old</code>. With <code>NAVI_ENCRYPTION_KEY</code>, navi prints the new key (or uses <code>NAVI_NEW_ENCRYPTION_KEY</code>)
+and you update the environment everywhere navi runs. If the master key is lost the stored secrets can't be recovered; re-enter them with
+<code>navi config keys</code> (and <code>smtp</code>, <code>ssh</code>, <code>resend</code>). Rotating the master key does not rotate the
+Tenable API keys themselves; do that in Tenable, or with <code>navi action rotate</code>.</div></div>
 
 <div class="faq"><div class="q">Can it change my Tenable tenant without someone noticing?</div>
 <div class="a">Not by default: writes are off. With writes on, each change needs an explicit confirmation from a browser on the console's
@@ -413,7 +431,8 @@ Review them as you would any open-source tool you run with production credential
 <tr><th>Limitation</th><th>Impact</th><th>Compensating control today</th></tr>
 <tr><td>No SSO, role-based access or two-person approval</td><td class="plain">Anyone who can use the console on its machine has its full capability, within the gates.</td><td class="plain">Run per analyst, keep writes off on shared hosts, use <code>HOUNDS_REQUIRE_TOKEN=1</code>, and scope navi's Tenable role.</td></tr>
 <tr><td>Audit logs are local</td><td class="plain">No built-in forwarding to a SIEM.</td><td class="plain">Collect <code>logs/navi-jobs/</code> and <code>tag_jobs.db</code> with your log agent. Tenable's own audit log records the API calls navi makes.</td></tr>
-<tr><td>Keys in the config file are plain text</td><td class="plain">Same exposure as a <code>.env</code> file.</td><td class="plain">Owner-only permissions, Ephemeral storage, or environment variables from your secrets manager.</td></tr>
+<tr><td>Model keys in the Ensemble config file are plain text</td><td class="plain">Same exposure as a <code>.env</code> file. (navi's own secrets in navi.db are encrypted; this applies only to the Ensemble's <code>hounds.config.json</code>.)</td><td class="plain">Owner-only permissions, Ephemeral storage, or environment variables from your secrets manager.</td></tr>
+<tr><td>navi's master key file sits on the same host</td><td class="plain">By default <code>~/.navi/navi.key</code> is on the same machine as navi.db, so an attacker with the user's full file access can read both. Encryption protects copies, backups and shared databases, not a compromised account.</td><td class="plain">Supply <code>NAVI_ENCRYPTION_KEY</code> from your secrets manager at start-up, rotate with <code>navi config rotate_master_key</code>, and keep full-disk encryption on.</td></tr>
 <tr><td>Remote execution guard is advisory</td><td class="plain">A confirmed command runs as given.</td><td class="plain">Leave the gate off unless needed; restrict the SSH account navi uses.</td></tr>
 <tr><td>MCP HTTP mode is unauthenticated</td><td class="plain">Anyone who can reach the port can call it.</td><td class="plain">Loopback-only by default; stdio is the default transport.</td></tr>
 <tr><td>Legacy names</td><td class="plain">Some settings still use <code>HOUNDS_</code> names from the product's earlier name.</td><td class="plain">Kept so existing deployments keep working.</td></tr>
@@ -433,7 +452,7 @@ fails if it is stale, if a requirement is missing, or if a page starts loading a
 <tr><th>Component</th><th>Version</th><th>License</th><th>Role</th></tr>
 <tr><td>navi Ensemble</td><td class="plain">2.44.529</td><td class="plain">MIT</td><td class="plain">This application</td></tr>
 <tr><td>CPython</td><td class="plain">≥ 3.10</td><td class="plain">PSF-2.0</td><td class="plain">Runtime. The core uses only the standard library (sqlite3, subprocess, urllib, ssl).</td></tr>
-<tr><td>navi CLI (navi-pro)</td><td class="plain">≥ 8.8</td><td class="plain">GPL-3.0-only / MIT*</td><td class="plain">Every Tenable read and write</td></tr>
+<tr><td>navi CLI (navi-pro)</td><td class="plain">≥ 8.8 (8.9.1+ for encrypted secrets)</td><td class="plain">GPL-3.0-only / MIT*</td><td class="plain">Every Tenable read and write. Its secrets encryption uses <code>cryptography</code> ≥ 41 (Apache-2.0 / BSD).</td></tr>
 </table></div>
 <p class="small muted">* navi's <code>setup.py</code> declares GPLv3 while its LICENSE file is MIT; the SBOM records both. Licenses listed are the upstream
 declared licenses, not a legal review.</p>
@@ -499,14 +518,15 @@ Space Grotesk and JetBrains Mono (OFL-1.1) are loaded by the browser from Google
 <li>Keep the default 127.0.0.1 bind. If you must share it, set <code>HOUNDS_REQUIRE_TOKEN=1</code> and put it behind your own TLS and access controls.</li>
 <li>Leave <code>NAVI_ALLOW_WRITES</code> off until a named owner needs tagging or ACR changes. Enable email, remote execution and scan launch only where they are needed, and only on that machine.</li>
 <li>Choose a model provider that matches your data policy: none, Ollama, Bedrock in your account, or a hosted provider under your terms.</li>
-<li>Store model keys in the environment or use Ephemeral storage; protect navi.db as a credential store and tenant snapshot.</li>
+<li>Run navi 8.9.1 or later so its secrets are encrypted at rest. In production, supply <code>NAVI_ENCRYPTION_KEY</code> from your secrets manager rather than relying on <code>~/.navi/navi.key</code>; in Docker, either set it or mount <code>~/.navi</code> on a persistent volume, or navi will start with a new key and won't be able to read the stored secrets.</li>
+<li>Store model keys in the environment or use Ephemeral storage; protect navi.db as a sensitive tenant snapshot.</li>
 <li>Forward <code>logs/navi-jobs/</code> and the Tagging log to your SIEM, and watch Tenable's audit log for the navi API user.</li>
 <li>Keep the full-disk encryption and endpoint protection you require for any host that stores vulnerability data.</li>
 <li>Record the installed SBOM (<code>--installed</code>) with each upgrade, and review the CHANGELOG before upgrading.</li>
 </ol>
 
 <footer>
-navi Ensemble security brief · version 2.44.529 · 22 November 2026. Based on the code, README, INSTALL, BYO_MODEL and SBOM in this release.
+navi Ensemble security brief · version 2.44.529 · 22 November 2026, updated 21 December 2026 for navi 8.9.1 secrets encryption. Based on the code, README, INSTALL, BYO_MODEL and SBOM in this release, and navi 8.9.1 (<code>navi/plugins/key_store.py</code>).
 Settings names and defaults are those of 2.44.529; check the README of the release you run. navi Ensemble and navi are open-source projects
 provided without warranty.
 </footer>
