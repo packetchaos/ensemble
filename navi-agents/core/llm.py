@@ -32,6 +32,7 @@ import re
 import ssl
 import urllib.error
 import urllib.request
+import time
 
 # --------------------------------------------------------------------------- #
 #  Provider selection                                                          #
@@ -512,8 +513,19 @@ def _messages(system: str, user: str, max_tokens: int = 1000, timeout: int = 40)
     # Every agent respects the configured ceiling — a caller can never request more
     # than MAX_TOKENS_CAP, so one env var governs them all regardless of provider.
     max_tokens = max(1, min(max_tokens, MAX_TOKENS_CAP))
-    text, inp, out = fn(system, user, max_tokens, timeout)
+    # every call — ok or failed — lands in the AI prompt log (core/ailog: which specialist asked,
+    # what, which provider + model answered, tokens, time); the log never breaks the call
+    from . import ailog
+    t0 = time.time()
+    try:
+        text, inp, out = fn(system, user, max_tokens, timeout)
+    except Exception as e:
+        ailog.record(PROVIDER, DEFAULT_MODEL, max_tokens, system, user, ms=(time.time() - t0) * 1000,
+                     error="%s: %s" % (type(e).__name__, e))
+        raise
     _tally(inp, out)
+    ailog.record(PROVIDER, DEFAULT_MODEL, max_tokens, system, user, response=text, inp=inp, out=out,
+                 ms=(time.time() - t0) * 1000)
     return text
 
 

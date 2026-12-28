@@ -20,6 +20,11 @@ import time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 os.environ.setdefault("NAVI_DB_PATH", os.path.join(os.path.dirname(os.path.abspath(__file__)), "sample_navi.db"))
+# the self-test's own calls never land in the real usage / AI logs
+import tempfile                                                    # noqa: E402
+_TMP = tempfile.mkdtemp(prefix="hounds-mcp-selftest-")
+os.environ["HOUNDS_MCP_USAGE_LOG"] = os.path.join(_TMP, "mcp_usage.jsonl")
+os.environ["NAVI_TAGLOG_DB"] = os.path.join(_TMP, "tag_jobs.db")
 from core import fused_score, insights, launcher as L, discovery
 import hounds_mcp as H
 
@@ -105,7 +110,7 @@ def main():
     # ---- 5. limits + detach ---------------------------------------------------------------
     sizes = {}
     for s in ro["specialists"]:
-        if s["default_run"] and s["id"] not in ("argos",):
+        if s["default_run"] and not s["default_run"].get("needs_input"):
             x = H.ensemble_run(s["id"], wait_s=60)
             sizes[s["id"]] = (len(json.dumps(x, default=str)), x.get("ok"), x.get("error"))
     over = {k: v[0] for k, v in sizes.items() if v[0] > H.MAX_BYTES + 4096}
@@ -122,6 +127,60 @@ def main():
             break
         time.sleep(0.1)
     passed &= _check("ensemble_job collects the detached run", j.get("ok") and j.get("body") is not None)
+
+    # ---- 6. visibility: usage log, AI prompt log, links, needs-input ---------------------
+    before = len(H._usage_rows())
+    H.ensemble_roster()
+    H.ensemble_run("cisakev", action="tag_due", params={"confirm": True})
+    u = H._usage_rows()
+    passed &= _check("every tool call lands in the usage log", len(u) - before == 2, "%d new lines" % (len(u) - before))
+    passed &= _check("usage log keeps param names, never values",
+                     u[-1].get("params") == ["confirm"] and "True" not in json.dumps(u[-1]))
+    passed &= _check("ensemble_usage rolls it up", H._usage()["calls"] == len(u))
+
+    from core import llm, ailog
+    real_avail, real_call = llm.available, llm._CALLS.get(llm.PROVIDER)
+    llm.available = lambda: True
+    llm._CALLS[llm.PROVIDER] = lambda system, user, mt, to: ("selftest answer", 11, 3)
+    try:
+        n0 = ailog.rows({}, limit=1)["total"]
+        H.ensemble_run("cisakev", action="source", fresh=True)
+        r = ailog.rows({}, limit=1)
+        row = (r["rows"] or [{}])[0]
+        passed &= _check("a specialist's model call lands in the AI prompt log", r["total"] == n0 + 1)
+        passed &= _check("AI log row says who, from where, what for and tokens",
+                         row.get("agent") == "cisakev" and row.get("via") == "mcp"
+                         and "cisakev" in (row.get("caller") or "") and row.get("input_tokens") == 11
+                         and row.get("response") == "selftest answer", str({k: row.get(k) for k in ("agent", "via", "caller")}))
+        passed &= _check("ensemble_ai_log reads it", H._ai_log(agent="cisakev")["total"] >= 1)
+    finally:
+        llm.available = real_avail
+        if real_call:
+            llm._CALLS[llm.PROVIDER] = real_call
+
+    long_link = {"rows": [{"url": "https://cloud.tenable.com/vm/#/x/y?" + "A" * 900, "id": 1}]}
+    passed &= _check("long Tenable links are cut at '?'", H._fit(long_link)["rows"][0]["url"].endswith("/x/y"))
+    ni = H.ensemble_run("argos")
+    passed &= _check("a needs-input specialist says what to send", ni.get("needs_input") and "target" in json.dumps(ni))
+
+    # ---- 7. documentation -------------------------------------------------------------------
+    from core import docindex
+    ix = docindex.index()
+    nobrief = sorted(sid for sid in want if "brief:" + sid not in ix)
+    passed &= _check("every specialist has a brief in the doc index (%d)" % len(want), not nobrief, ", ".join(nobrief))
+    passed &= _check("roster points at each brief", all(s["brief"] for s in ro["specialists"] if s["id"] not in nobrief))
+    hits = H._search_docs("which specialist finds expired certificates")["hits"]
+    passed &= _check("doc search finds the right brief", bool(hits) and hits[0]["agent"] == "certificate",
+                     hits[0]["doc"] if hits else "no hits")
+    hits = H._search_docs("post quantum migration")["hits"]
+    passed &= _check("hyphenated names match ('post quantum' → Heimdall)", bool(hits) and hits[0]["agent"] == "postquantum")
+    rd = H._read_doc("brief:attackpath", "How It Works")
+    passed &= _check("read one section of a brief", rd.get("ok") and rd["text"].startswith("### How It Works"))
+    bad = H._read_doc("../../etc/passwd")
+    passed &= _check("doc ids only — no paths", bad.get("ok") is False)
+    big = max(ix, key=lambda k: ix[k]["chars"])
+    passed &= _check("a long doc is cut to HOUNDS_MCP_DOC_MAX_CHARS", len(H._read_doc(big).get("text") or "") <= H.DOC_MAX_CHARS)
+    passed &= _check("describe carries the brief", bool((H._describe("cisakev").get("brief") or {}).get("intro")))
 
     # ---- tool registration (API differs across SDKs) ---------------------------------------
     names = set()

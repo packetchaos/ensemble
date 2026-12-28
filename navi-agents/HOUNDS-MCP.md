@@ -60,6 +60,11 @@ discovery ever disagree.
 | `ensemble_last_run(agent, view?)` | The specialist's last saved run from the console's server page cache — what its page shows on open, with its age. No query. |
 | `ensemble_job(job_id)` / `ensemble_jobs` / `ensemble_cancel(job_id)` | Collect, list or stop runs this server started. |
 | `ensemble_health` | Version, navi.db path / freshness / assets, real vs sample data, write gates, model provider, crown-jewel ACR, this server's limits. |
+| `ensemble_search_docs(query, agent?, kind?)` | Search the documentation — every specialist's brief, README, the deployment / data / security guides and the repo docs — and return the best sections with snippets. |
+| `ensemble_read_doc(doc, section?)` | Read one document (`brief:cisakev`, `readme:argos`, `guide:security-brief`, `doc:INSTALL`) or one section by number or heading. |
+| `ensemble_docs(agent?, kind?)` | List the documents with their section headings. |
+| `ensemble_usage(days?)` | How this server has been used — calls per tool / specialist / action, p50 / p95 / max time, answer size, refused / detached / trimmed counts, the heaviest and slowest calls (from `logs/mcp_usage.jsonl`). |
+| `ensemble_ai_log(agent?, via?, q?, days?, limit?, row_id?)` | The AI prompt log — every model call a specialist made: who asked, from where (console / mcp), what for, which provider + model, prompt, answer, tokens, time, result; a per-specialist rollup; `row_id` for one call in full. |
 | `hounds_exposure_overview` | Kept for the Executive artifact: `core.fused_score.overview` (Exposure Score) verbatim. |
 | `hounds_scent_board` | Kept for the Executive artifact: `core.insights.scent_board` (Ensemble Report) verbatim. |
 
@@ -73,7 +78,7 @@ Auto-approve is on or the server runs with `HOUNDS_MCP_APPROVE_DOWNLOADS=1`; the
 specialist then uses its cached / bundled source and the answer says so.
 
 **Sized for big estates.** Every answer is capped at `HOUNDS_MCP_MAX_BYTES` (200 KB) and
-`HOUNDS_MCP_MAX_ROWS` (200 rows per list); `meta.trimmed` names what was cut — page with
+`HOUNDS_MCP_MAX_ROWS` (50 rows per list — page for more); `meta.trimmed` names what was cut — page with
 the response's own tokens. Runs go on the console's job queue (`HOUNDS_MCP_MAX_JOBS`,
 default 6, at once), so a 2-hour build on a 150 GB navi.db never holds a tool call open.
 Snapshot specialists (SLA) answer `building` — call again with `{"peek": true}`.
@@ -81,10 +86,32 @@ Snapshot specialists (SLA) answer `building` — call again with `{"peek": true}
 | Variable | Default | |
 | --- | --- | --- |
 | `HOUNDS_MCP_WAIT_S` | `25` | Foreground wait before a run detaches |
-| `HOUNDS_MCP_MAX_BYTES` / `HOUNDS_MCP_MAX_ROWS` | `200000` / `200` | Answer size cap |
+| `HOUNDS_MCP_MAX_BYTES` / `HOUNDS_MCP_MAX_ROWS` | `200000` / `50` | Answer size cap |
 | `HOUNDS_MCP_MAX_JOBS` | `6` | Concurrent MCP runs |
 | `HOUNDS_MCP_APPROVE_DOWNLOADS` | `0` | Let MCP runs approve live source downloads |
 | `HOUNDS_MCP_BUDGET` | `run` | Budget for the two Executive tools |
+| `HOUNDS_MCP_URL_MAX` | `120` | Tenable deep links longer than this are cut at `?` (the path still opens the asset / finding); `0` keeps them whole |
+| `HOUNDS_MCP_USAGE` / `HOUNDS_MCP_USAGE_LOG` | `1` / `logs/mcp_usage.jsonl` | The usage log (one JSON line per tool call — param **names** only, never values; rotates to `.1` past 20 MB) |
+
+**A conversation with the documentation.** `core/docindex.py` indexes every brief
+(`web/hounds/<id>.html`), every specialist README, the guides in `docs/` and the repo's markdown docs
+— split into sections at their headings, rebuilt when a file changes. Ask "how does Fenrir rank
+paths?", "what does Laelaps tag?", "what leaves my network when I use a model?", "how do I connect
+this to Cowork?" and Claude searches, reads the section, and answers citing the doc id. Doc ids only —
+no tool takes a path. `HOUNDS_MCP_DOC_MAX_CHARS` (40,000) caps one read; longer docs are read by section.
+
+**Visibility.** Two logs record what happens through this server:
+- **Usage log** (`logs/mcp_usage.jsonl`, `ensemble_usage`) — which tools and specialists get used, how
+  long they take, how big the answers are. This is how we find where heavy use lands.
+- **AI prompt log** (`ai_log` in `tag_jobs.db`, `ensemble_ai_log`, console **Tools → 🤖 AI prompt log**,
+  `/web/ai-log.html`) — every model call any specialist makes, from the console or the MCP
+  (`via`). Written only by `core/llm._messages`, so no call is missed. `NAVI_AI_LOG=0` turns it off;
+  `NAVI_AI_LOG_TEXT=0` keeps metadata only (no prompt / answer text); `NAVI_AI_LOG_MAX_CHARS` caps each
+  stored text (default 20,000). Prompts can carry asset names, IPs and plugin output — the file is owner-only.
+
+**Specialists that need an input** (Asset Dossier `lookup {target}`, Web App Dossier `info {app_uuid}`,
+Compliance Drill-down `detail {asset_uuid}`) show `default_run.needs_input` in the roster; calling them
+with no params answers what to send instead of a readiness stub.
 
 Writes (tag / ACR / push / recast) are **not** exposed here — they stay behind the
 console's gated pages and the navi MCP's own gates. This server cannot modify `navi.db`
@@ -106,7 +133,7 @@ Verify it works before connecting anything:
 
 ```bash
 NAVI_DB_PATH=./sample_navi.db python hounds_mcp_selftest.py
-# → ALL PASSED   (24 checks)
+# → ALL PASSED   (40 checks)
 ```
 
 > **Tip:** use a virtual environment so `fastmcp` lands on the same interpreter
@@ -230,6 +257,9 @@ rendering*. Before each release:
    output, every field the artifacts render is present, every specialist is on the
    roster and every write is refused.
 2. Re-capture the embedded sample payloads if the shape changed.
+
+Log what you learn using it — prompts asked, specialists used, slow or oversized answers — in
+[MCP_IMPROVEMENT_LOG.md](MCP_IMPROVEMENT_LOG.md); its usage tally shows where to optimise.
 
 The repo pages remain the reference renderer; when an artifact and its repo page
 disagree, the repo wins and the artifact is fixed.

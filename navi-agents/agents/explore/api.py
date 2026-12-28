@@ -693,7 +693,44 @@ def export_list(p):
     return {"ok": True, "exports": exports.recent(), "inline_max": exports.INLINE_MAX}, 200
 
 
-ACTIONS = {"export_start": export_start, "export_status": export_status, "export_fetch": export_fetch,
+def _ai_filters(p):
+    return {k: p.get(k) for k in ("agent", "action", "via", "provider", "model", "result", "since", "until", "q")}
+
+
+def ai_log(p):
+    """Read: the AI prompt log (core/ailog) newest first — every model call a specialist made: who
+    asked, from where, which provider + model, the prompt, the answer, tokens, time. Filters: agent,
+    action, via, provider, model, result, since / until (epoch s), q (text). Prompt / response are cut
+    to `text_chars` (default 1500) per row; ai_log_get returns one row in full."""
+    from core import ailog
+    r = ailog.rows(_ai_filters(p), limit=p.get("limit") or 500,
+                   text_chars=p.get("text_chars", 1500) or None)
+    return {"ok": True, **r, "facets": ailog.facets(), "summary": ailog.summary(_ai_filters(p)),
+            "enabled": ailog.enabled(), "keeps_text": ailog._keep_text()}, 200
+
+
+def ai_log_get(p):
+    """Read: one AI prompt log row in full (system prompt, user prompt, response)."""
+    from core import ailog
+    try:
+        r = ailog.get(int(p.get("id")))
+    except (TypeError, ValueError):
+        return {"ok": False, "error": "id must be a number"}, 400
+    return ({"ok": True, "row": r}, 200) if r else ({"ok": False, "error": "no such row"}, 404)
+
+
+def ai_log_export(p):
+    """Read: the AI prompt log as CSV (same filters, every row; a background job past 5,000)."""
+    from core import ailog, exports
+    hdr, rows, n = ailog.export_source(_ai_filters(p))
+    r = exports.start("ai-log", rows=rows, header=hdr, total=n, agent="explore")
+    if r.get("inline"):
+        r["count"] = r.get("rows", 0)
+    return r, 200
+
+
+ACTIONS = {"ai_log": ai_log, "ai_log_get": ai_log_get, "ai_log_export": ai_log_export,
+           "export_start": export_start, "export_status": export_status, "export_fetch": export_fetch,
            "export_cancel": export_cancel, "export_list": export_list,
            "activity": activity, "asset": asset, "vuln": vuln, "cert_month": cert_month, "applied": applied,
            "tags_compare": tags_compare, "verify_tags": verify_tags,

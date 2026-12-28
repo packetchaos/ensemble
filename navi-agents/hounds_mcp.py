@@ -18,9 +18,16 @@ Design contract (why this exists and how it stays honest):
   • Long runs never block the client: a call waits up to HOUNDS_MCP_WAIT_S (25 s), then
     answers {pending, job_id} and keeps running here under the 2 h run budget. Collect it
     with ``ensemble_job``. Nothing is cut short to fit a tool-call timeout.
-  • Payloads stay small: every answer is capped by ``core.payload.cap`` (≤ HOUNDS_MCP_MAX_ROWS
+  • Payloads stay small: every answer is capped by ``core.payload.cap`` (≤ HOUNDS_MCP_MAX_ROWS (50)
     rows per list, ≤ HOUNDS_MCP_MAX_BYTES total) and says what it trimmed in meta.trimmed.
   • Data source is env-driven: NAVI_DB_PATH. No db path is accepted as a tool argument.
+  • The documentation is reachable too: every specialist's brief (web/hounds/<id>.html), README,
+    the guides in docs/ and the repo's markdown docs are indexed by core/docindex — listed with
+    ensemble_docs, searched with ensemble_search_docs, read with ensemble_read_doc.
+  • Everything is visible afterwards: every tool call is appended to logs/mcp_usage.jsonl (tool,
+    specialist, action, param names, time, answer size, ok / refused / pending) — ensemble_usage
+    rolls it up — and every model call a specialist makes lands in the AI prompt log
+    (core/ailog, via = "mcp"), which ensemble_ai_log and /web/ai-log.html read.
 
 Run (local / stdio):
     pip install -r requirements-mcp.txt
@@ -31,6 +38,7 @@ unchanged — the persona artifacts call them by name.
 """
 from core.errors import swallowed as _swallowed  # no silent excepts
 import collections
+import functools
 import json
 import os
 import re
@@ -47,7 +55,7 @@ security.harden_process()                        # umask 077: anything we create
 
 from core import fused_score, insights          # noqa: E402  (the engines — untouched)
 from core import launcher as L                  # noqa: E402  (the console's own dispatch)
-from core import discovery, jobq, pagecache, payload, version  # noqa: E402
+from core import ailog, discovery, docindex, jobq, pagecache, payload, version  # noqa: E402
 
 FastMCP = None
 for _imp in ("fastmcp", "mcp.server.fastmcp"):   # standalone fastmcp, or the official SDK
@@ -66,7 +74,12 @@ INSTRUCTIONS = (
     "explains one (what each action returns, its default run, tag views). Use ensemble_last_run "
     "first when a specialist already ran in the console — it costs nothing. ensemble_run computes; "
     "a long run answers {pending, job_id} — poll ensemble_job until it is done (it keeps running "
-    "for up to 2 h). Lists are capped; page with the response's own page/drill tokens. Writes "
+    "for up to 2 h). Lists are capped; page with the response's own page/drill tokens. "
+    "ensemble_usage shows how this server has been used; ensemble_ai_log shows every model call "
+    "the specialists made. For how a specialist works, what it tags, what it needs or how to install / "
+    "secure the Ensemble, search the documentation with ensemble_search_docs (every specialist's brief, "
+    "README and the guides) and read with ensemble_read_doc — answer from the docs and cite the doc id. "
+    "Writes "
     "(tags, ACR, recast/accept, scans, email, remote commands) are not available here: hand the "
     "user to the console page or the navi MCP's gated tools.")
 
@@ -103,7 +116,7 @@ def _env_num(name, default):
 
 
 MAX_BYTES = _env_num("HOUNDS_MCP_MAX_BYTES", 200_000)     # one tool answer, JSON bytes
-MAX_ROWS = _env_num("HOUNDS_MCP_MAX_ROWS", 200)            # rows per list in an answer
+MAX_ROWS = _env_num("HOUNDS_MCP_MAX_ROWS", 50)             # rows per list in an answer (page for more)
 WAIT_S = _env_num("HOUNDS_MCP_WAIT_S", 25.0)               # foreground wait before {pending}
 MAX_JOBS = _env_num("HOUNDS_MCP_MAX_JOBS", 6)              # queued + running MCP runs
 KEEP_RESULTS = 50
@@ -199,8 +212,29 @@ def _copy(o):
     return json.loads(json.dumps(o, default=str))
 
 
+_URL_MAX = _env_num("HOUNDS_MCP_URL_MAX", 120)
+
+
+def _short_links(o, depth=0):
+    """Tenable deep links carry a ~1 KB base64 filter after '?' on every row — cut it for the MCP
+    (the path still opens the asset / finding). Only keys named url / *_url, only past _URL_MAX."""
+    if depth > 14 or _URL_MAX <= 0:
+        return o
+    if isinstance(o, dict):
+        for k, v in o.items():
+            if isinstance(v, str) and (k == "url" or k.endswith("_url")) and len(v) > _URL_MAX and "?" in v:
+                o[k] = v.split("?", 1)[0]
+            elif isinstance(v, (dict, list)):
+                _short_links(v, depth + 1)
+    elif isinstance(o, list):
+        for v in o:
+            if isinstance(v, (dict, list)):
+                _short_links(v, depth + 1)
+    return o
+
+
 def _fit(body, limit=None):
-    b = _copy(body)
+    b = _short_links(_copy(body))
     if isinstance(b, dict):
         payload.cap(b, limit=limit or MAX_BYTES, max_rows=MAX_ROWS)
     elif isinstance(b, list):
@@ -294,7 +328,11 @@ def _call(agent, action, params, wait_s=None):
     def _work():
         ready.wait(5)
         t0 = time.time()
-        body, status = _split(L.dispatch(agent, action, params, budget_hint="run"))
+        old_via = ailog.set_via("mcp")          # this run's model calls are logged as via=mcp
+        try:
+            body, status = _split(L.dispatch(agent, action, params, budget_hint="run"))
+        finally:
+            ailog.set_via(old_via)
         ans = {"ok": not (isinstance(body, dict) and body.get("ok") is False),
                "agent": agent, "action": action, "http_status": status,
                "run_s": round(time.time() - t0, 2), "body": _fit(body)}
@@ -328,6 +366,154 @@ def _call(agent, action, params, wait_s=None):
 
 
 # --------------------------------------------------------------------------- #
+#  Usage log — every tool call, one JSON line (logs/mcp_usage.jsonl)            #
+# --------------------------------------------------------------------------- #
+USAGE_PATH = os.environ.get("HOUNDS_MCP_USAGE_LOG") or os.path.join(
+    os.path.dirname(os.path.abspath(__file__)), "logs", "mcp_usage.jsonl")
+USAGE_MAX_BYTES = _env_num("HOUNDS_MCP_USAGE_MAX_BYTES", 20 * 1024 * 1024)   # then rotate to .1
+_ULOCK = threading.Lock()
+
+
+def usage_enabled() -> bool:
+    return (os.environ.get("HOUNDS_MCP_USAGE") or "1").strip().lower() not in ("0", "false", "no", "off")
+
+
+def _usage_write(rec):
+    """Append one record; never raises. Param VALUES are not logged — names only."""
+    if not usage_enabled():
+        return
+    try:
+        line = json.dumps(rec, default=str, separators=(",", ":")) + "\n"
+        with _ULOCK:
+            os.makedirs(os.path.dirname(USAGE_PATH), mode=0o700, exist_ok=True)
+            try:
+                if os.path.getsize(USAGE_PATH) > USAGE_MAX_BYTES:
+                    os.replace(USAGE_PATH, USAGE_PATH + ".1")
+            except OSError:
+                pass
+            fd = os.open(USAGE_PATH, os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600)
+            with os.fdopen(fd, "a", encoding="utf-8") as f:
+                f.write(line)
+    except Exception as _e:
+        _swallowed(_e)
+
+
+def _usage_rec(tool, kw, out, ms):
+    o = out if isinstance(out, dict) else {}
+    body = o.get("body") if isinstance(o.get("body"), dict) else o
+    meta = body.get("meta") if isinstance(body.get("meta"), dict) else {}
+    params = kw.get("params") if isinstance(kw.get("params"), dict) else {}
+    return {"ts": round(time.time(), 3), "tool": tool,
+            "agent": kw.get("agent") or o.get("agent") or None,
+            "action": kw.get("action") or o.get("action") or None,
+            "params": sorted(params.keys()) or None,
+            "args": sorted(k for k in kw if k not in ("agent", "action", "params") and kw[k] not in (None, False)) or None,
+            "ok": o.get("ok", True) is not False, "refused": bool(o.get("refused")) or None,
+            "pending": bool(o.get("pending")) or None, "job_id": o.get("job_id"),
+            "cached": bool(o.get("cached")) or None, "needs_input": bool(o.get("needs_input")) or None,
+            "trimmed": bool(meta.get("truncated")) or None, "run_s": o.get("run_s"),
+            "ms": round(ms, 1), "bytes": len(json.dumps(out, default=str, separators=(",", ":"))),
+            "error": (str(o.get("error"))[:200] if o.get("ok") is False and o.get("error") else None)}
+
+
+def _logged(tool):
+    """Record every call of a tool in the usage log (wraps the plain function; FastMCP reads the
+    original signature through functools.wraps)."""
+    def deco(fn):
+        @functools.wraps(fn)
+        def wrapper(*a, **kw):
+            t0 = time.time()
+            old_via = ailog.set_via("mcp")
+            try:
+                out = fn(*a, **kw)
+            finally:
+                ailog.set_via(old_via)
+            _usage_write({k: v for k, v in _usage_rec(tool, kw, out, (time.time() - t0) * 1000).items()
+                          if v is not None})
+            return out
+        return wrapper
+    return deco
+
+
+def _usage_rows(days=None):
+    since = time.time() - float(days) * 86400 if days else 0
+    out = []
+    for path in (USAGE_PATH + ".1", USAGE_PATH):
+        try:
+            with open(path, encoding="utf-8") as f:
+                for line in f:
+                    try:
+                        r = json.loads(line)
+                    except ValueError:
+                        continue
+                    if (r.get("ts") or 0) >= since:
+                        out.append(r)
+        except OSError:
+            continue
+    return out
+
+
+def _pct(vals, q):
+    if not vals:
+        return None
+    v = sorted(vals)
+    return v[min(len(v) - 1, int(round(q * (len(v) - 1))))]
+
+
+def _usage(days: Optional[float] = None) -> Dict[str, Any]:
+    rows = _usage_rows(days)
+    groups = collections.OrderedDict()
+    for r in rows:
+        key = (r.get("tool"), r.get("agent") or "", r.get("action") or "")
+        g = groups.setdefault(key, {"tool": key[0], "agent": key[1] or None, "action": key[2] or None,
+                                    "calls": 0, "ok": 0, "refused": 0, "pending": 0, "trimmed": 0,
+                                    "needs_input": 0, "_ms": [], "_bytes": [], "last": 0})
+        g["calls"] += 1
+        g["ok"] += 1 if r.get("ok") else 0
+        for k in ("refused", "pending", "trimmed", "needs_input"):
+            g[k] += 1 if r.get(k) else 0
+        g["_ms"].append(r.get("ms") or 0)
+        g["_bytes"].append(r.get("bytes") or 0)
+        g["last"] = max(g["last"], r.get("ts") or 0)
+    out = []
+    for g in groups.values():
+        ms, by = g.pop("_ms"), g.pop("_bytes")
+        g.update(p50_ms=_pct(ms, .5), p95_ms=_pct(ms, .95), max_ms=max(ms) if ms else None,
+                 avg_kb=round(sum(by) / len(by) / 1024, 1) if by else None,
+                 max_kb=round(max(by) / 1024, 1) if by else None, last=_iso(g["last"]))
+        out.append(g)
+    out.sort(key=lambda g: -g["calls"])
+    by_agent = collections.Counter(r.get("agent") for r in rows if r.get("agent"))
+    return {"ok": True, "log": USAGE_PATH, "enabled": usage_enabled(), "days": days,
+            "calls": len(rows), "first": _iso(min((r.get("ts") or 0) for r in rows)) if rows else None,
+            "last": _iso(max((r.get("ts") or 0) for r in rows)) if rows else None,
+            "by_specialist": [{"agent": a, "calls": n} for a, n in by_agent.most_common()],
+            "by_call": out[:100],
+            "heaviest": sorted(({"tool": r.get("tool"), "agent": r.get("agent"), "action": r.get("action"),
+                                 "kb": round((r.get("bytes") or 0) / 1024, 1), "ms": r.get("ms"),
+                                 "at": _iso(r.get("ts"))} for r in rows), key=lambda x: -x["kb"])[:10],
+            "slowest": sorted(({"tool": r.get("tool"), "agent": r.get("agent"), "action": r.get("action"),
+                                "ms": r.get("ms"), "run_s": r.get("run_s"), "at": _iso(r.get("ts"))}
+                               for r in rows), key=lambda x: -(x["ms"] or 0))[:10]}
+
+
+def _ai_log(agent=None, limit=20, q=None, row_id=None, via=None, days=None):
+    if row_id is not None:
+        r = ailog.get(int(row_id))
+        return {"ok": bool(r), "row": r} if r else {"ok": False, "error": "no such row"}
+    f = {"agent": agent, "q": q, "via": via}
+    if days:
+        f["since"] = time.time() - float(days) * 86400
+    r = ailog.rows(f, limit=max(1, min(100, int(limit or 20))), text_chars=1200)
+    for x in r["rows"]:
+        x["at"] = _iso(x.get("ts"))
+    return _fit({"ok": True, "enabled": ailog.enabled(), "keeps_text": ailog._keep_text(),
+                 "summary": ailog.summary(f), **r,
+                 "note": "prompt / response cut to 1,200 chars — pass row_id for one call in full; "
+                         "the console page is /web/ai-log.html"})
+
+
+# --------------------------------------------------------------------------- #
 #  Registry helpers                                                             #
 # --------------------------------------------------------------------------- #
 def _recipes():
@@ -339,8 +525,19 @@ def _recipes():
         return {}
 
 
+# specialists whose ▶ Run is only a readiness stub: the real read needs one thing from the user
+NEEDS_INPUT = {
+    "argos": {"action": "lookup", "params": {"target": "<asset UUID or IP>"}},
+    "was_asset": {"action": "info", "params": {"app_uuid": "<WAS app UUID — from ensemble_run was overview>"}},
+    "compliance_asset": {"action": "detail", "params": {"asset_uuid": "<asset UUID>"}},
+}
+
+
 def _default_run(agent):
-    """What ▶ Run / Run the Ensemble computes for this specialist (core/release_recipes.json)."""
+    """What ▶ Run / Run the Ensemble computes for this specialist (core/release_recipes.json).
+    A specialist that needs an input answers {action, params (placeholders), needs_input: true}."""
+    if agent in NEEDS_INPUT:
+        return dict(NEEDS_INPUT[agent], needs_input=True)
     acts = L.DISPATCH.get(agent) or {}
     r = _recipes().get(agent) or {}
     cands = []
@@ -415,6 +612,11 @@ def _roster() -> Dict[str, Any]:
     except Exception as _e:
         _swallowed(_e)
     specialists, services = [], []
+    try:
+        briefs = set(docindex.index())
+    except Exception as _e:
+        _swallowed(_e)
+        briefs = set()
     for r in L.RECORDS:
         aid, m = r["id"], r["meta"]
         if aid in DENY_AGENTS:
@@ -427,6 +629,7 @@ def _roster() -> Dict[str, Any]:
                "read_actions": reads, "write_actions_console_only": writes,
                "default_run": _default_run(aid) if r["deployed"] else None,
                "tag_views": bool(m.get("tag_scope")),
+               "brief": ("brief:" + aid) if ("brief:" + aid) in briefs else None,
                "last_run": ({"at": _iso(at / 1000.0), "age": _age(at / 1000.0)} if at else None)}
         if r["error"]:
             row["error"] = r["error"]
@@ -466,6 +669,12 @@ def _describe(agent: str) -> Dict[str, Any]:
                              "age": _age((e.get("at") or 0) / 1000.0), "title": e.get("title")}
                             for e in _cached_views(agent)][:10],
            "readme": readme}
+    try:
+        b = docindex.read("brief:" + agent, section=0, max_chars=1200)
+        out["brief"] = ({"doc": "brief:" + agent, "intro": b["text"], "sections": b["sections"]} if b else None)
+        out["docs"] = [{"doc": d["doc"], "kind": d["kind"], "title": d["title"]} for d in docindex.for_agent(agent)]
+    except Exception as _e:
+        _swallowed(_e)
     return out
 
 
@@ -502,6 +711,40 @@ def _last_run(agent: str, view: Optional[str] = None) -> Dict[str, Any]:
             "at": _iso(at), "age": _age(at), "released": entry.get("released"),
             "views": [e.get("key") for e in views], "responses": responses,
             "note": "the console's saved result — kept until replaced; ensemble_run computes a fresh one"}
+
+
+DOC_MAX_CHARS = _env_num("HOUNDS_MCP_DOC_MAX_CHARS", 40000)
+
+
+def _docs(agent=None, kind=None):
+    rows = docindex.listing(agent=agent or None, kind=kind or None)
+    return {"ok": True, "count": len(rows), "docs": rows,
+            "kinds": {"brief": "one-pager per specialist (web/hounds/<id>.html)",
+                      "readme": "a specialist's README (agents/<id>/README.md)",
+                      "guide": "deployment, data, security and tour guides (docs/)",
+                      "doc": "the repo's markdown docs (README, INSTALL, BYO_MODEL, HOUNDS-MCP …)"}}
+
+
+def _search_docs(query, agent=None, kind=None, limit=8):
+    hits = docindex.search(query, agent=agent or None, kind=kind or None, limit=limit)
+    return {"ok": True, "query": query, "hits": hits,
+            "next": ("read the best hit with ensemble_read_doc(doc, section)" if hits else
+                     "no match — try other words, or ensemble_docs to browse")}
+
+
+def _read_doc(doc, section=None):
+    r = docindex.read(doc, section=section, max_chars=DOC_MAX_CHARS)
+    if r is None:
+        near = [d["doc"] for d in docindex.listing() if doc and doc.split(":")[-1] in d["doc"]][:8]
+        return {"ok": False, "error": "no document %r — ensemble_docs lists them" % doc, "did_you_mean": near}
+    if section not in (None, "") and not r.get("matched_sections"):
+        r["ok"] = False
+        r["error"] = "no section %r in %s — pick one from `sections`" % (section, doc)
+        r.pop("text", None)
+        return r
+    if r.get("truncated"):
+        r["next"] = "cut at %d chars — read the rest by section (number or heading)" % DOC_MAX_CHARS
+    return {"ok": True, **r}
 
 
 def _job(job_id: int) -> Dict[str, Any]:
@@ -542,6 +785,7 @@ def _health() -> Dict[str, Any]:
     h = {k: v for k, v in h.items() if k != "write_actions"}
     h["mcp"] = {"read_only": True, "wait_s": WAIT_S, "max_bytes": MAX_BYTES, "max_rows": MAX_ROWS,
                 "max_jobs": MAX_JOBS, "active_jobs": _active(),
+                "usage_log": USAGE_PATH if usage_enabled() else None, "ai_log": ailog.enabled(),
                 "downloads_approvable": (os.environ.get("HOUNDS_MCP_APPROVE_DOWNLOADS") or "").strip() == "1"}
     return _fit(h)
 
@@ -550,6 +794,7 @@ def _health() -> Dict[str, Any]:
 #  Tools — the Ensemble (generic, derived from the registry)                    #
 # --------------------------------------------------------------------------- #
 @mcp.tool(**_RO)
+@_logged('ensemble_roster')
 def ensemble_roster() -> Dict[str, Any]:
     """Every navi Ensemble specialist this server can read: id, name, codename, mission,
     one-line summary, its read actions, the write actions that stay in the console, the
@@ -562,6 +807,7 @@ def ensemble_roster() -> Dict[str, Any]:
 
 
 @mcp.tool(**_RO)
+@_logged('ensemble_describe')
 def ensemble_describe(agent: str) -> Dict[str, Any]:
     """One specialist in depth: what each read action does (from its own docstring), its
     default run, how to scope it to a tag, its dashboard widgets, its saved console views and
@@ -574,6 +820,7 @@ def ensemble_describe(agent: str) -> Dict[str, Any]:
 
 
 @mcp.tool(**_RO)
+@_logged('ensemble_run')
 def ensemble_run(agent: str, action: Optional[str] = None,
                  params: Optional[Dict[str, Any]] = None, fresh: bool = False,
                  wait_s: Optional[float] = None) -> Dict[str, Any]:
@@ -593,7 +840,12 @@ def ensemble_run(agent: str, action: Optional[str] = None,
             if not d:
                 return {"ok": False, "error": _refusal(agent, "run", {}) or
                         "'%s' has no default run — pass an action (ensemble_describe lists them)" % agent}
-            action, p = d["action"], {**d["params"], **p}
+            if d.get("needs_input") and not p:
+                return {"ok": False, "needs_input": True, "agent": agent, "action": d["action"],
+                        "params": d["params"],
+                        "error": "'%s' needs an input — call ensemble_run(agent=%r, action=%r, params=%s) "
+                                 "with real values" % (agent, agent, d["action"], json.dumps(d["params"]))}
+            action, p = d["action"], ({**d["params"], **p} if not d.get("needs_input") else p)
         if fresh:
             p["refresh"] = True
         return _call(agent, action, p, wait_s)
@@ -602,6 +854,7 @@ def ensemble_run(agent: str, action: Optional[str] = None,
 
 
 @mcp.tool(**_RO)
+@_logged('ensemble_last_run')
 def ensemble_last_run(agent: str, view: Optional[str] = None) -> Dict[str, Any]:
     """The specialist's last saved run from the console's server cache — what its page shows
     on open, with when it ran and its age. Costs nothing (no query). `view` picks a saved tag
@@ -614,6 +867,7 @@ def ensemble_last_run(agent: str, view: Optional[str] = None) -> Dict[str, Any]:
 
 
 @mcp.tool(**_RO)
+@_logged('ensemble_job')
 def ensemble_job(job_id: int) -> Dict[str, Any]:
     """Collect a run ensemble_run left running: its result when done, else status and how
     long it has been running."""
@@ -621,12 +875,14 @@ def ensemble_job(job_id: int) -> Dict[str, Any]:
 
 
 @mcp.tool(**_RO)
+@_logged('ensemble_jobs')
 def ensemble_jobs() -> Dict[str, Any]:
     """The runs this MCP server started (newest first): specialist, action, status, elapsed."""
     return _jobs()
 
 
 @mcp.tool(**_RO)
+@_logged('ensemble_cancel')
 def ensemble_cancel(job_id: int) -> Dict[str, Any]:
     """Stop a run this MCP server started (its SQL stops at the next statement). Changes nothing
     in Tenable or navi.db."""
@@ -634,6 +890,7 @@ def ensemble_cancel(job_id: int) -> Dict[str, Any]:
 
 
 @mcp.tool(**_RO)
+@_logged('ensemble_health')
 def ensemble_health() -> Dict[str, Any]:
     """Console health for this navi.db: version, navi.db path / freshness / asset count, data
     source (real vs sample), which write gates are on, the model provider, crown-jewel ACR,
@@ -644,10 +901,79 @@ def ensemble_health() -> Dict[str, Any]:
         return {"ok": False, "error": "health failed: %s" % e}
 
 
+@mcp.tool(**_RO)
+@_logged("ensemble_search_docs")
+def ensemble_search_docs(query: str, agent: Optional[str] = None, kind: Optional[str] = None,
+                         limit: int = 8) -> Dict[str, Any]:
+    """Search the Ensemble's documentation — every specialist's brief (what it solves, what it
+    does, how it works, what it tags, who it's for, what it works with), its README, the deployment /
+    data / security guides and the repo docs. Returns the best sections with snippets; read one with
+    ensemble_read_doc. Use it for "how does X work", "what does X tag", "what data leaves the
+    network", "how do I install / secure / connect …". `agent` limits to one specialist; `kind` to
+    brief / readme / guide / doc."""
+    try:
+        return _search_docs(query, agent, kind, limit)
+    except Exception as e:                       # pragma: no cover
+        return {"ok": False, "error": "search_docs failed: %s" % e}
+
+
+@mcp.tool(**_RO)
+@_logged("ensemble_read_doc")
+def ensemble_read_doc(doc: str, section: Optional[str] = None) -> Dict[str, Any]:
+    """Read one document as text — `doc` is an id from ensemble_search_docs / ensemble_docs
+    ("brief:cisakev", "readme:argos", "guide:security-brief", "doc:INSTALL"). `section` (a number or
+    part of a heading, e.g. "How It Works") reads just that section. Long documents are cut and list
+    their sections."""
+    try:
+        return _read_doc(doc, section)
+    except Exception as e:                       # pragma: no cover
+        return {"ok": False, "error": "read_doc failed: %s" % e}
+
+
+@mcp.tool(**_RO)
+@_logged("ensemble_docs")
+def ensemble_docs(agent: Optional[str] = None, kind: Optional[str] = None) -> Dict[str, Any]:
+    """List the documentation: every brief, README, guide and repo doc with its id, title, size and
+    section headings. `agent` lists one specialist's docs; `kind` filters to brief / readme / guide /
+    doc."""
+    try:
+        return _docs(agent, kind)
+    except Exception as e:                       # pragma: no cover
+        return {"ok": False, "error": "docs failed: %s" % e}
+
+
+@mcp.tool(**_RO)
+@_logged("ensemble_usage")
+def ensemble_usage(days: Optional[float] = None) -> Dict[str, Any]:
+    """How this MCP server has been used (logs/mcp_usage.jsonl): calls per tool / specialist /
+    action with p50 / p95 / max time and answer size, how often answers were refused, detached or
+    trimmed, plus the heaviest and slowest calls. `days` limits it to the last N days."""
+    try:
+        return _usage(days)
+    except Exception as e:                       # pragma: no cover
+        return {"ok": False, "error": "usage failed: %s" % e}
+
+
+@mcp.tool(**_RO)
+@_logged("ensemble_ai_log")
+def ensemble_ai_log(agent: Optional[str] = None, limit: int = 20, q: Optional[str] = None,
+                    row_id: Optional[int] = None, via: Optional[str] = None,
+                    days: Optional[float] = None) -> Dict[str, Any]:
+    """The AI prompt log: every model call a specialist made — which specialist asked, from where
+    (console / mcp), what for, which provider + model, the prompt, the answer, tokens, time, result —
+    newest first, with a per-specialist rollup. Filter by `agent`, `via`, `q` (text in the prompt /
+    answer) and `days`; `row_id` returns one call in full."""
+    try:
+        return _ai_log(agent, limit, q, row_id, via, days)
+    except Exception as e:                       # pragma: no cover
+        return {"ok": False, "error": "ai_log failed: %s" % e}
+
+
 # --------------------------------------------------------------------------- #
 #  Tools (Executive persona — kept by name for the persona artifacts)           #
 # --------------------------------------------------------------------------- #
 @mcp.tool(**_RO)
+@_logged('hounds_exposure_overview')
 def hounds_exposure_overview(limit: int = 500, offset: int = 0,
                              weights: Optional[Dict[str, float]] = None) -> Dict[str, Any]:
     """Exposure Score — the fused exposure score rolled up across the whole estate.
@@ -664,6 +990,7 @@ def hounds_exposure_overview(limit: int = 500, offset: int = 0,
 
 
 @mcp.tool(**_RO)
+@_logged('hounds_scent_board')
 def hounds_scent_board() -> Dict[str, Any]:
     """Ensemble Report — the estate brain. One read that returns everything the Executive view
     needs: the exposure distribution bands, risk attributed to each specialist, the detection
@@ -678,7 +1005,7 @@ def hounds_scent_board() -> Dict[str, Any]:
 
 TOOL_NAMES = {"ensemble_roster", "ensemble_describe", "ensemble_run", "ensemble_last_run",
               "ensemble_job", "ensemble_jobs", "ensemble_cancel", "ensemble_health",
-              "hounds_exposure_overview", "hounds_scent_board"}
+              "ensemble_usage", "ensemble_ai_log", "ensemble_docs", "ensemble_search_docs", "ensemble_read_doc", "hounds_exposure_overview", "hounds_scent_board"}
 
 
 if __name__ == "__main__":

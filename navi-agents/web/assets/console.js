@@ -2116,6 +2116,7 @@ const TOOLS_PAGES = [
   ['🏷️ Tagging log',   '/web/tags-log.html'],
   ['🎯 ACR log',       '/web/acr-log.html'],
   ['🎚️ Recast log',    '/web/recast-log.html'],
+  ['🤖 AI prompt log', '/web/ai-log.html'],
   ['🖥 Remote Remediation log',        '/web/c2-log.html'],
   ['⚖ Tag compare',    '/web/tags.html'],
   ['⚖ MCP compare',    '/agents/mcpcmp/page.html'],
