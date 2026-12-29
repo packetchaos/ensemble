@@ -72,7 +72,7 @@ const host=a=>esc(a.host||a.uuid)+(a.ip&&a.host&&a.host!==a.ip?' <span class="su
    the job queue — leave the page and come back; opening the page only PEEKS, never computes. ---- */
 async function run(opts){ opts=opts||{}; const my=++SEQ, b=document.getElementById('run'); b.disabled=true;
   flash('flash','<span class="spin"></span> '+(opts.force?'rebuilding…':'rating every failed check'+(SC()?' on the assets tagged '+esc(tagScopeLabel()):'')+'…'),'run');
-  let o; try{ o=await API.post('snapshot',{_nocache:true,force:!!opts.force}); }catch(e){ o={ok:false,error:e.message}; }
+  let o; try{ o=await API.post('snapshot',{_nocache:true,force:!!opts.force}); TNOW=(o&&o.threat_now)||TNOW; }catch(e){ o={ok:false,error:e.message}; }
   if(my!==SEQ) return;
   if(!o||!o.ok){ b.disabled=false; flash('flash','✗ '+esc((o&&(o.error||o.message))||'failed'),'crit'); return; }
   WRITES=o.writes||WRITES;
@@ -90,7 +90,7 @@ async function waitBuild(bd,my){ const b=document.getElementById('run'); b.disab
     if(j&&j.status==='error'){ b.disabled=false; flash('flash','✗ build failed: '+esc(j.message||'error')+(D?' — still showing the previous run.':''),'crit'); return; }
     if(!j||j.status==='done') break;
   }
-  let o; try{ o=await API.post('snapshot',{_nocache:true,peek:true}); }catch(e){ o=null; }
+  let o; try{ o=await API.post('snapshot',{_nocache:true,peek:true}); TNOW=(o&&o.threat_now)||TNOW; }catch(e){ o=null; }
   if(my!==SEQ) return; b.disabled=false;
   if(o&&o.result){ flashClear('flash'); WRITES=o.writes||WRITES; apply(o.result,false,!!o.stale); }
   else if(o&&o.building) return waitBuild(o.building,my);
@@ -106,10 +106,18 @@ function snapLine(){ const m=META||{}, t=v=>v?esc(String(v).replace('T',' ').sli
     +(STALE?' · <span style="color:var(--high)">built on an earlier day — the KEV catalog may have moved</span>':'')+' · <a href="#" id="rebuild">↻ rebuild</a>';
   document.getElementById('rebuild').onclick=e=>{ e.preventDefault(); run({force:true}); }; }
 
+// this run was rated on older threat data than the console has now (Settings → Threat data): say so, keep the run
+let TNOW=null;
+function threatNote(th){
+  if(!TNOW) return '';
+  const ch=[]; if(TNOW.kev_catalog!==th.kev_catalog) ch.push('KEV catalog '+esc(th.kev_catalog||'?')+' → '+esc(TNOW.kev_catalog||'?'));
+  if(TNOW.mapping_release!==th.mapping_release) ch.push('ATT&amp;CK mapping '+esc(th.mapping_release||'?')+' → '+esc(TNOW.mapping_release||'?'));
+  return ch.length?'<div class="callbox" id="threatNote" style="margin-bottom:12px">🛰 The threat data changed since this run ('+ch.join(' · ')+'). Press <b>▶ Run</b> to re-rate.</div>':'';
+}
 function render(){
   const k=D.kpi||{}, fb=k.findings_by_band||{}, ab=k.assets_by_band||{}, M=D.method||{}, th=M.threat||{}, mp=M.mapping||{};
   const jump=(id,u)=>({href:'#'+id,u:u||'jump to it ↓'});
-  let h='';
+  let h=threatNote(th);
   h+='<section class="card" id="secGlance" data-nav="At a glance" data-nav-icon="📊"><h2 style="margin:0 0 2px;font-size:17px">📊 At a glance</h2>'
     +'<p class="sub" style="margin:2px 0 0">'+(SC()?'Every number covers only the assets tagged <b>'+esc(tagScopeLabel())+'</b>; each asset\'s rating is the same as in the whole estate.':'Every failed check × asset in navi.db, rated 0–10. Bands match VPR: Critical ≥ 9 · High ≥ 7 · Medium ≥ 4.')+'</p><div id="glx"></div></section>';
   // fix leverage
@@ -155,7 +163,7 @@ function render(){
      chips:[{v:k.flat_pct==null?'—':k.flat_pct+'%',l:'flat pass rate'},Object.assign({v:N(k.failing_controls),l:'failing controls',sev:'crit'},jump('secCtrl','fix leverage ↓')),{v:N(bm.length),l:'benchmarks'}]},
     {title:'Threat', hero:Object.assign({v:N((D.techniques||[]).filter(t=>t.estate).length),l:'techniques with an open KEV here',sev:(D.techniques||[]).some(t=>t.estate)?'crit':'ok'},jump('secTech','ATT&CK ↓')),
      chips:[{v:N(mp.referenced||0),l:'controls with ATT&CK refs'},{v:N(mp.inferred||0),l:'mapped by class'},{v:N(mp.none||0),l:'no technique',sev:mp.none?'med':'none'},
-            {v:th.kev_catalog||'—',l:'KEV catalog · '+(th.kev_source||'?'),t:N(th.kev_count)+' KEVs · source '+(th.kev_source||'?')}]}]);
+            {v:th.kev_catalog||'—',l:'KEV catalog · '+(th.kev_source||'?'),href:'/web/settings.html#secThreat',t:N(th.kev_count)+' KEVs, '+N(th.kev_mapped)+' mapped to ATT&CK · source '+(th.kev_source||'?')}]}]);
 
   hPaginate('tCtrl',D.controls||[],c=>`<tr><td class="nm" title="${esc(c.check_name)} · ${esc(c.audit_file)}"><a class="applink" href="${esc(deepFor('check:'+c.check_id))}" title="The assets failing this control, in Compliance Drill-down">${esc(c.check_name)}</a><div class="sub" style="font-size:11px">${esc(c.audit_file)}${c.level?' · Level '+esc(c.level):''}</div></td>`
     +`<td>${mathCell('ctl:'+D.controls.indexOf(c)+':rating',cpr(c.rating,bandOf(c.rating)))}</td><td style="max-width:260px"><div class="sub" style="font-size:12px">${esc(c.inherent_src)} · ${esc(c.mapping)}</div>`
@@ -328,7 +336,7 @@ function methodCard(M){ const P=M.points||{}, th=M.threat||{};
     +'<p class="sub" style="margin:4px 0 8px">CPR = <b>inherent</b> (≤ '+esc(P.inherent)+') + <b>threat</b> (≤ '+esc(P.threat)+') + <b>exposure</b> (≤ '+esc(P.exposure)+') + <b>business</b> (≤ '+esc(P.business)+') = 0–10. Every part is shown on each finding.</p>'
     +'<ul class="sub" style="margin:0 0 10px;padding-left:18px;line-height:1.6">'
     +'<li><b>Inherent</b> — DISA STIG severity when the audit carries it (CAT I '+esc((M.cat||{}).I)+' · II '+esc((M.cat||{}).II)+' · III '+esc((M.cat||{}).III)+'), else the control\'s class below — in the spirit of NIST IR 7502 (CCSS).</li>'
-    +'<li><b>Threat</b> — the ATT&amp;CK techniques the failure enables: the audit\'s own ATTACK references when present, else the class\'s. Each technique starts at its baseline prevalence (<span class="mono">'+esc(th.weights_source||'built-in')+'</span> — put your own threat intel there) and is lifted toward 1 by CISA KEV CVEs mapped to it ('+N(th.ctid_cves)+' CVEs in the CTID mapping · KEV '+esc(th.kev_catalog||'?')+', '+esc(th.kev_source||'?')+') and an open KEV finding mapped to it in this navi.db ('+N(th.estate_kev_cves)+' open KEV CVEs). Threat is technique-level: no public feed scores individual misconfigurations.</li>'
+    +'<li><b>Threat</b> — the ATT&amp;CK techniques the failure enables: the audit\'s own ATTACK references when present, else the class\'s. Each technique starts at its baseline prevalence (<span class="mono">'+esc(th.weights_source||'built-in')+'</span> — put your own threat intel there) and is lifted toward 1 by CISA KEV CVEs mapped to it ('+N(th.ctid_cves)+' CVEs in the CTID mapping, covering '+N(th.kev_mapped)+' of '+N(th.kev_count)+' KEVs · KEV '+esc(th.kev_catalog||'?')+', '+esc(th.kev_source||'?')+') and an open KEV finding mapped to it in this navi.db ('+N(th.estate_kev_cves)+' open KEV CVEs, '+N(th.estate_kev_mapped)+' mapped). Threat is technique-level: no public feed scores individual misconfigurations.</li>'
     +'<li><b>Exposure</b> — attack-path target or an internet / external / DMZ tag (full), attack-path entry (0.8), an open KEV finding (0.7), an open critical finding (0.4).</li>'
     +'<li><b>Business</b> — crown jewel ('+esc(M.crown||'')+') full marks, else ACR ÷ 10; no ACR counts as half.</li>'
     +'<li><b>Not rated</b> — WARNING results (manual review), passed checks, and results an active <b>Accept result</b> rule covers (Recast &amp; Accept — decided, counted on the glance). With a <b>Change result</b> rule, its new result is the one rated.</li></ul>'
@@ -345,7 +353,7 @@ jget('/api/health').then(h=>{ WRITES=WRITES||{enabled:!!h.writes_enabled}; }).ca
 /* NO auto-run. Opening the page PEEKS: the cached run renders at once, or a build still running
    is re-attached. Peek never computes. */
 document.getElementById('body').innerHTML='<section class="card"><div class="setupcard"><div class="big">📐 Press ▶ Run</div><p class="sub">Rates every failed audit check'+(tagScope()?' on the assets tagged <b>'+esc(tagScopeLabel())+'</b>':' in navi.db')+' 0–10 — severity, ATT&amp;CK threat, exposure and criticality — and ranks the controls to fix first. It builds in the background (you can leave the page) and reopens instantly until navi.db changes.</p></div></section>';
-(async()=>{ const my=++SEQ; let o; try{ o=await API.post('snapshot',{_nocache:true,peek:true}); }catch(e){ return; }
+(async()=>{ const my=++SEQ; let o; try{ o=await API.post('snapshot',{_nocache:true,peek:true}); TNOW=(o&&o.threat_now)||TNOW; }catch(e){ return; }
   if(my!==SEQ||!o) return; WRITES=o.writes||WRITES;
   if(o.result) apply(o.result,true,!!o.stale);
   if(o.building) waitBuild(o.building,my);

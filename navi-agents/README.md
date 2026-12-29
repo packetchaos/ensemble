@@ -48,7 +48,7 @@ run and starts the zero-dependency stdlib server — the reference server, whate
 (build 529). `python3 run.py fastapi` / `flask` remain opt-in alternatives behind the same
 security policy.
 
-The header shows the version, e.g. **v2.47.571** — `MAJOR.<specialists>.<build>`, where the middle
+The header shows the version, e.g. **v2.47.572** — `MAJOR.<specialists>.<build>`, where the middle
 number is the count of specialists the server discovered (`core/version.py`).
 
 **Point at your real tenant** (live data + tagging):
@@ -158,6 +158,7 @@ real call with an actionable failure reason.
 | `ALERT_DIR` | `alerts/` | Alerts' definitions and fired-state. |
 | `NAVI_HISTORY_DIR` | `data/` | Daily snapshots for SLA / trend history. |
 | `HOUNDS_CONFIG` | `hounds.config.json` | Settings config-store file path, or `off` to disable it. |
+| `NAVI_THREAT_DIR` | `data/threat/` | The KEV catalog and KEV-to-ATT&CK mapping kept by Settings → **Threat data** and by approved downloads (`NAVI_CACHE_DIR/threat` when only that is set). Each specialist reads the newer of these and the bundled copies. |
 | `NAVI_CACHE_DIR` | `data/cache/` | Snapshot caches, the server-side page cache (`pages/`) and the Run the Ensemble schedule. |
 | `NAVI_JOB_LOG_DIR` | `logs/navi-jobs/` | Audit logs: the full output of every navi job started from the console (Settings, Automation Station), one file per job, plus a summary per Run the Ensemble run. The newest 1,000 are kept. |
 | `NAVI_BOARDS_DB` | `boards.db` beside the Tagging log | The Dashboards app store: boards, saved SQL widgets and each widget's last result. App state only — navi.db stays read-only. |

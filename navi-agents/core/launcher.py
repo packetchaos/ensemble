@@ -39,7 +39,7 @@ _MUTATING = {"hx_cancel", "tag_cancel", "release_cancel",   # stop work: never c
              # alert (Alert Raven) state changes — new/edited/removed alerts + evaluations + test email
              "save", "toggle", "add_template", "evaluate", "send_test",
              # Settings — env + config-store changes must drop the cached `status`
-             "set_env", "config_mode", "sla_set", "reset_usage",
+             "set_env", "config_mode", "sla_set", "reset_usage", "threat_refresh", "threat_upload", "threat_reset",
              # Command & Control — remote execution (gated + confirm) and run control
              "command", "upload", "push_file", "campaign", "abort", "run_checks", "cred_test",
              "path_check", "deploy", "rollback",
@@ -297,7 +297,7 @@ _OPEN_ACTIONS = {
     ("explore", "tag_jobs"), ("explore", "which_agent"), ("was_asset", "info"),
     ("compliance", "framework"), ("compliance", "frameworks"),
     ("settings", "asset_delta"), ("settings", "db_checks"), ("settings", "hx_status"),
-    ("settings", "navi_jobs"), ("settings", "sla_get"), ("settings", "status"),
+    ("settings", "navi_jobs"), ("settings", "sla_get"), ("settings", "status"), ("settings", "threat_status"),
     ("hub", "pc_get"), ("hub", "pc_put"), ("hub", "pc_list"), ("hub", "roster"),
     ("hub", "release_plan"), ("hub", "release_status"), ("hub", "release_start"),
     ("hub", "release_cancel"), ("hub", "bg_status"), ("fused_score", "scopes"), ("hub", "tag_scopes"),

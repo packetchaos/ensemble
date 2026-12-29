@@ -40,7 +40,6 @@ while every KPI counts the whole estate. Memory is O(assets + checks). Read-only
 """
 from core.errors import swallowed as _swallowed  # no silent excepts
 import ast
-import csv
 import heapq
 import json
 import math
@@ -51,7 +50,7 @@ import threading
 from core.compliance import db   # effective results: Accept / Change result rules applied (build 543)
 from core import crown as _crown
 
-VERSION = 3   # 2 (543): Accept result / Change result rules applied; findings carry ip · 3 (544): controls carry the math (why / worst)
+VERSION = 4   # 4 (572): KEV-to-ATT&CK mapping refreshed, cached runs rebuild · 2 (543): Accept result / Change result rules applied; findings carry ip · 3 (544): controls carry the math (why / worst)
 TAG_CATEGORY = "Config Priority"
 BANDS = (("Critical", 9.0), ("High", 7.0), ("Medium", 4.0), ("Low", 0.0))
 BAND_NAMES = tuple(b for b, _ in BANDS)
@@ -66,7 +65,6 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
 WEIGHTS_FILE = os.environ.get("NAVI_CPR_WEIGHTS",
                               os.path.join(ROOT, "data", "config_priority", "technique_weights.json"))
-CTID_CSV = os.path.join(ROOT, "agents", "mitre", "attack_to_cve.csv")
 ATTACK_JSON = os.path.join(ROOT, "agents", "mitre", "attack_techniques.json")
 
 # --------------------------------------------------------------------------- #
@@ -211,27 +209,26 @@ def technique_name(t):
 
 
 def _ctid_map():
-    """{technique (and its parent): set(CVE)} from the bundled CTID ATT&CK→CVE mapping."""
+    """{technique (and its parent): set(CVE)} from the CTID mapping in use (core.mitre.best_mapping:
+    the last approved download, else the bundled copy)."""
+    from core import mitre
+    rows, info = mitre.best_mapping()
     with _LOCK:
-        if "ctid" in _MEMO:
+        if _MEMO.get("ctid_rows") is rows:
             return _MEMO["ctid"]
     m = {}
     try:
-        with open(CTID_CSV, encoding="utf-8-sig") as f:
-            for row in csv.DictReader(f):
-                cve = (row.get("CVE ID") or "").strip().upper()
-                if not cve:
-                    continue
-                for col in ("Primary Impact", "Secondary Impact", "Exploitation Technique", "Uncategorized"):
-                    for t in _TECH_RE.findall(row.get(col) or ""):
-                        t = canon(t)
-                        m.setdefault(t, set()).add(cve)
-                        if "." in t:
-                            m.setdefault(t.split(".")[0], set()).add(cve)
+        for row in rows:
+            for col in ("primary", "secondary", "technique", "uncategorized"):
+                for t in _TECH_RE.findall(row.get(col) or ""):
+                    t = canon(t)
+                    m.setdefault(t, set()).add(row["cve"])
+                    if "." in t:
+                        m.setdefault(t.split(".")[0], set()).add(row["cve"])
     except Exception as _e:
         _swallowed(_e)
     with _LOCK:
-        _MEMO["ctid"] = m
+        _MEMO["ctid"], _MEMO["ctid_rows"], _MEMO["ctid_info"] = m, rows, info
     return m
 
 
@@ -366,9 +363,12 @@ def threat_model(path=None, kev_catalog=None):
         thr = base + (1.0 - base) * lift
         model[t] = {"threat": round(min(1.0, thr), 3), "baseline": round(base, 2), "kev": round(kn, 3),
                     "kev_hits": hits[t], "ransomware": rhits[t], "estate": bool(est)}
-    prov = {"kev_source": src, "kev_count": len(kev_ids),
+    ctid_cves = {c for s in ctid.values() for c in s}
+    prov = {"kev_source": src, "kev_count": len(kev_ids), "kev_mapped": len(kev_ids & ctid_cves),
             "kev_catalog": (cat or {}).get("catalogVersion") or (cat or {}).get("dateReleased"),
-            "ctid_cves": len({c for s in ctid.values() for c in s}), "estate_kev_cves": len(estate),
+            "ctid_cves": len(ctid_cves), "estate_kev_cves": len(estate),
+            "estate_kev_mapped": len(estate & ctid_cves),
+            "mapping_release": _MEMO["ctid_info"]["release"], "mapping_source": _MEMO["ctid_info"]["source"],
             "weights_source": _MEMO.get("w_src", "built-in"), "lift": THREAT_LIFT}
     return model, prov
 

@@ -17,6 +17,8 @@ hounds.config.json.tmp
 
 # Exposure Routes snapshot + owner-directory cache (owner names/emails — never commit)
 data/cache/
+# downloaded KEV catalog + ATT&CK mapping (core/threatdata.py) — the bundled copies are what ships
+data/threat/
 data/recast/
 
 # navi.db (the Tenable cache) never belongs in git; FUSE leftovers from the mounted folder

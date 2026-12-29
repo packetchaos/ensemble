@@ -21,21 +21,21 @@ AGENT = None
 def source(p):
     """Human-approval step: describe the external download + an LLM assessment of
     the source, so the operator can approve before anything is fetched."""
-    note = ("Center for Threat-Informed Defense (MITRE Engenuity) attack_to_cve — "
-            "the official ATT&CK→CVE mapping. Read-only download; tags are still "
+    note = ("Center for Threat-Informed Defense (MITRE Engenuity) attack_to_cve list "
+            "and Mappings Explorer KEV mapping — the official ATT&CK→CVE mappings. Read-only download; tags are still "
             "gated and approved before any write.")
     llm_used = False
     if llm is not None and getattr(llm, "available", lambda: False)():
         try:
             note = llm._messages(
                 "You are a security assistant. Answer in 2-3 sentences.",
-                f"A Tenable agent will download this CSV to drive MITRE ATT&CK tagging: {mitre.CSV_URL}. "
+                f"A Tenable agent will download these files to drive MITRE ATT&CK tagging: {', '.join(mitre.MAPPING_URLS)}. "
                 "Assess whether it is an official/trustworthy source, what it contains, and any caution "
                 "before approving the download.")
             llm_used = True
         except Exception as _e:
             _swallowed(_e)
-    return {"ok": True, "url": mitre.CSV_URL, "assessment": note,
+    return {"ok": True, "url": mitre.CSV_URL, "urls": list(mitre.MAPPING_URLS), "assessment": note,
             "llm_used": llm_used, "llm_available": bool(llm and llm.available()),
             "source_id": mitre.SOURCE_ID, "auto_approved": downloads.auto_approve()}, 200
 

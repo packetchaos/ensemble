@@ -139,6 +139,19 @@
     <div id="gateFlash" class="flash" style="margin-top:10px"></div>
   </section>
 
+  <!-- THREAT DATA (core/threatdata.py) -->
+  <section class="card" id="secThreat" data-g="external">
+    <div class="toolbar"><div><h2 style="margin:0">🛰 Threat data <span id="tdChip" class="chip" style="margin-left:6px"></span></h2>
+      <p class="sub" style="margin:2px 0 0">The CISA KEV catalog and MITRE's KEV-to-ATT&amp;CK mapping that Configuration Priority, CISA KEV, the MITRE ATT&amp;CK Map and other specialists read. <b>Refresh now</b> downloads both from CISA and the Center for Threat-Informed Defense and keeps them. So does any approved download on those pages. With Auto-approve downloads on, every Run the Ensemble refreshes them too, scheduled runs included. Nothing is sent.</p></div>
+      <button class="btn run" id="tdRefresh" style="margin-left:auto">⬇ Refresh now</button></div>
+    <table id="tdTbl" class="norsz nocsv" style="margin-top:12px"><thead><tr><th>Data</th><th>Version in use</th><th>Entries</th><th>From</th></tr></thead><tbody><tr><td colspan="4" class="sub">Loading…</td></tr></tbody></table>
+    <p class="sub" id="tdCover" style="margin:8px 0 0"></p>
+    <div class="toolbar" style="margin-top:10px"><label class="btn ghost sm" style="cursor:pointer">⬆ Upload a file (offline)<input id="tdFile" type="file" accept=".json,application/json" style="display:none"></label>
+      <button class="btn ghost sm" id="tdReset">↺ Back to the bundled data</button>
+      <span class="sub">Upload takes CISA's <span class="mono">known_exploited_vulnerabilities.json</span> or a Mappings Explorer KEV mapping (JSON). Older or incomplete files are refused.</span></div>
+    <div id="tdFlash" class="flash" style="margin-top:10px"></div>
+  </section>
+
   <!-- EXTERNAL DOWNLOADS -->
   <section class="card" id="dlCard" data-g="external">
     <div class="toolbar"><div><h2 style="margin:0">⬇ External downloads <span id="dlChip" class="chip" style="margin-left:6px"></span></h2>
@@ -415,6 +428,34 @@ sbomSeg('sbomMode','inst'); sbomSeg('sbomFmt','fmt');
 document.getElementById('sbomView').addEventListener('toggle',e=>{ if(e.target.open && !SBV.text) sbomShow(); });
 document.getElementById('sbomCopy').onclick=async()=>{ const n=document.getElementById('sbomViewNote');
   try{ await navigator.clipboard.writeText(SBV.text); n.textContent='✓ copied'; }catch(e){ n.textContent='copy blocked by the browser — select the text instead'; } };
+// ---- threat data (core/threatdata.py): the KEV catalog + KEV-to-ATT&CK mapping in use ----
+function renderTd(o){
+  const k=o.kev||{}, m=o.mapping||{}, from=(x)=>x.source==='saved'?'downloaded or uploaded '+esc(String(x.saved_at||'').slice(0,16).replace('T',' ')):x.source==='bundled'?'bundled with this build':esc(({live:'downloaded this session',mirror:'downloaded this session (CISA mirror)'})[x.source]||x.source||'—');
+  const old=k.age_days!=null&&k.age_days>14, c=document.getElementById('tdChip');
+  c.textContent=k.age_days==null?'KEV date unknown':'KEV catalog '+(k.age_days<=0?'from today':k.age_days+' day'+(k.age_days===1?'':'s')+' old');
+  c.style.borderColor=c.style.color=old||k.age_days==null?'var(--cx-e7c66b)':'var(--ok)';
+  document.getElementById('tdTbl').querySelector('tbody').innerHTML=
+    '<tr><td><b>CISA KEV catalog</b></td><td class="mono">'+esc(k.version||'—')+'</td><td>'+Number(k.count||0).toLocaleString()+' KEVs</td><td class="sub">'+from(k)+'</td></tr>'
+    +'<tr><td><b>KEV-to-ATT&amp;CK mapping</b></td><td class="mono">'+esc(m.release||'—')+(m.attack?' · ATT&amp;CK '+esc(m.attack):'')+'</td><td>'+Number(m.cves||0).toLocaleString()+' CVEs</td><td class="sub">'+from(m)+'</td></tr>';
+  document.getElementById('tdCover').innerHTML='<b>'+Number(o.mapped||0).toLocaleString()+'</b> of '+Number(k.count||0).toLocaleString()+' KEVs ('+(o.mapped_pct||0)+'%) are mapped to ATT&amp;CK. The rest wait on MITRE\'s center, which publishes less often than CISA. They still count as KEVs everywhere else.';
+}
+async function tdLoad(){ let o; try{ o=await API.post('threat_status'); }catch(e){ o=null; } if(o&&o.ok) renderTd(o); else flash('tdFlash','✗ '+esc((o&&o.error)||'could not read the threat data'),'crit'); }
+const TD_NEXT=' Press <b>▶ Run</b> on <a href="/agents/config_priority/page.html">Configuration Priority</a>, then Exposure Score, to re-rate.';
+async function tdPost(action,body,busy,done){
+  const b=['tdRefresh','tdReset'].map(i=>document.getElementById(i)); b.forEach(x=>x.disabled=true);
+  flash('tdFlash','<span class="spin"></span> '+busy,'run');
+  let o; try{ o=await API.post(action,body); }catch(e){ o={ok:false,error:e.message}; }
+  b.forEach(x=>x.disabled=false);
+  if(!o||!o.ok){ flash('tdFlash','✗ '+esc((o&&o.error)||'failed'),'crit'); return; }
+  renderTd(o); const n=(o.notes||[]).map(esc).join('; ');
+  flash('tdFlash',(n?'⚠ '+n+'. ':'✓ ')+done(o),n?'warn':'ok');
+}
+document.getElementById('tdRefresh').onclick=()=>tdPost('threat_refresh',{approved:true},'downloading from CISA and the Center for Threat-Informed Defense…',o=>o.changed?'Updated.'+TD_NEXT:'Already up to date.');
+document.getElementById('tdReset').onclick=()=>{ if(confirm('Drop the downloaded threat data and go back to what this build ships with?')) tdPost('threat_reset',{confirm:true},'resetting…',()=>'Using the bundled data.'+TD_NEXT); };
+document.getElementById('tdFile').onchange=e=>{ const f=e.target.files&&e.target.files[0]; e.target.value=''; if(!f) return;
+  if(!confirm('Use '+f.name+' as the threat data for every specialist?')) return;
+  const r=new FileReader(); r.onload=()=>tdPost('threat_upload',{text:String(r.result||''),confirm:true},'checking '+esc(f.name)+'…',o=>esc(o.uploaded)+' in use.'+TD_NEXT); r.readAsText(f); };
+tdLoad();
 // ---- external downloads (core/downloads.py registry + NAVI_AUTO_APPROVE_DOWNLOADS) ----
 function renderDl(){
   const d=STAT.downloads||{}, f=(STAT.env||[]).find(x=>x.section==='downloads')||{}, on=!!d.auto_approve;

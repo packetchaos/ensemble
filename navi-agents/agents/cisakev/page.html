@@ -133,7 +133,7 @@ function scopeLine(){ const sc=tagScope(); if(!sc) return '';
   const n=((R&&R.scope)||{}).assets; return 'Only the '+(n==null?'':N(n)+' ')+'assets tagged <b>'+esc(tagScopeLabel(sc))+'</b> — each asset\'s KEV facts are the same as in the whole estate. '; }
 function renderMetrics(){
   const m=K.metrics||{}, s=R.summary||{};
-  const src={live:'● live from cisa.gov',mirror:'● CISA GitHub mirror',bundled:'◆ bundled snapshot',upload:'⬆ your upload',unavailable:'✗ catalog unavailable'}[K.source]||'';
+  const src={live:'● live from cisa.gov',mirror:'● CISA GitHub mirror',saved:'◆ last download',bundled:'◆ bundled snapshot',upload:'⬆ your upload',unavailable:'✗ catalog unavailable'}[K.source]||'';
   document.getElementById('counts').textContent=(m.catalog_total?`catalog ${m.catalog_version||''} · ${N(m.catalog_total)} KEVs · `:'')+src;
   const el=document.getElementById('metrics');
   if(!m.catalog_total){ el.innerHTML=(tagScope()?'<p class="sub" style="margin:2px 0 0">'+scopeLine()+'</p>':'')+'<div id="glxKev"></div>';

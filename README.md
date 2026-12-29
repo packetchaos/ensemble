@@ -13,7 +13,7 @@ navi Ensemble grew out of **The Hounds**, the proof-of-concept project. The new 
 has matured: server-side caching, an architecture built for very large estates, and a consistent
 interface across every specialist.
 
-Version `2.47.571`. The scheme is `MAJOR.<specialists>.<build>`, where the middle number is the count of
+Version `2.47.572`. The scheme is `MAJOR.<specialists>.<build>`, where the middle number is the count of
 specialists the server discovers (46 in this release; see `navi-agents/core/version.py`).
 
 ## Quick start
@@ -124,10 +124,10 @@ contacted, and no telemetry is sent anywhere.
 |---|---|---|
 | Tenable Vulnerability Management / Tenable One API (`cloud.tenable.com`) | Always — through the navi CLI and its own API keys | Asset, finding, tag, scan and ACR data; writes only through the write gates |
 | Anthropic API, an OpenAI-compatible endpoint, AWS Bedrock or Ollama | Optional — only when you configure a model ([BYO_MODEL.md](navi-agents/BYO_MODEL.md)) | Prompts built from navi.db findings and asset facts go out; text comes back. Ollama keeps it on your machine |
-| CISA Known Exploited Vulnerabilities feed (`cisa.gov`, mirror on `raw.githubusercontent.com/cisagov`) | CISA KEV refresh | Public catalog downloaded; nothing sent |
+| CISA Known Exploited Vulnerabilities feed (`cisa.gov`, mirror on `raw.githubusercontent.com/cisagov`) | CISA KEV refresh, Settings → Threat data | Public catalog downloaded; nothing sent |
 | NVD CVE API, OSV.dev, MITRE CVE Services | Advisory lookups (Software › zero-day lookup) | CVE / advisory ids go out; public advisory data comes back |
 | endoflife.date | Software / End of Life lifecycle data | Public lifecycle catalog downloaded; nothing sent |
-| CTID ATT&CK mappings (`raw.githubusercontent.com/center-for-threat-informed-defense`) | MITRE ATT&CK mapping refresh | Public mapping data downloaded; nothing sent |
+| CTID ATT&CK mappings (`raw.githubusercontent.com/center-for-threat-informed-defense`, newest release found through `api.github.com`) | MITRE ATT&CK mapping refresh, Settings → Threat data | Public mapping data downloaded; nothing sent |
 | Google Fonts | Every page load, by the browser | The viewer's IP / user agent; no app data |
 | jsDelivr CDN (Chart.js, SRI-pinned) | Only when the static executive brief (`artifacts/hounds-exec-brief.html`) is opened, by the browser | The viewer's IP / user agent; no app data |
 | Your SMTP server | Optional — Email sends, only with `NAVI_EMAIL=1`, writes enabled and a confirmed send | The report or alert you send goes to the recipients you name |

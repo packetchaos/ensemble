@@ -3,6 +3,8 @@
 Tags assets by the **MITRE ATT&CK framework**, following the navi-enrich skill
 recipe (`tag-by-cve-external-csv`): it downloads the live
 [Center for Threat-Informed Defense ATT&CK→CVE mapping](https://github.com/center-for-threat-informed-defense/attack_to_cve)
+plus the [Mappings Explorer KEV mapping](https://github.com/center-for-threat-informed-defense/mappings-explorer)
+(the first stops at 2020 CVEs; the second maps CISA KEV entries through July 2025 and wins when a CVE is in both)
 and tags the **assets whose findings cite each mapped CVE** with up to three `Mitre`
 values — **Primary Impact**, **Secondary Impact**, and **Exploit Technique**. The CVE
 is only the selector: navi's own **tag-by-CVE** function (`navi enrich tag --cve`)
@@ -20,7 +22,10 @@ this agent only fetches the live CSV and orchestrates navi's write path.
 - `source` — describes the external download for the page's approval card (with a short
   assessment from the model, if one is configured). The live CSV is fetched only after you
   approve it (or with Settings → Auto-approve downloads); otherwise, or when the fetch fails,
-  `run` uses the bundled snapshot `attack_to_cve.csv` — no network.
+  `run` uses the bundled snapshot `attack_to_cve.csv` (both lists merged) — no network.
+  An approved download takes CTID's newest KEV release and is kept for every specialist
+  (Settings → **Threat data** does the same without a run). For a release, `python3 tools/refresh_threat_data.py`
+  rebuilds that snapshot and the bundled KEV catalog.
 - `apply` — gated; tags the assets behind each approved CVE via `navi enrich tag --cve` (needs
   `NAVI_ALLOW_WRITES=1` and `navi` on PATH).
 

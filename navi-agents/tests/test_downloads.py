@@ -65,7 +65,7 @@ check(bool(f) and f["label"] == "Auto-approve downloads" and f.get("bool"), "Set
 
 # ---------------------------------------------------------------- registry
 ids = {s["id"]: s for s in downloads.sources()}
-check("mitre" in ids and ids["mitre"]["urls"] == [mitre.CSV_URL] and ids["mitre"]["agent"] == "mitre",
+check("mitre" in ids and ids["mitre"]["urls"] == list(mitre.MAPPING_URLS) and ids["mitre"]["agent"] == "mitre",
       "registry: MITRE ATT&CK→CVE CSV registered by core.mitre")
 check("cisakev" in ids and ids["cisakev"]["urls"] == list(kev.FEED_URLS) and ids["cisakev"]["approval"],
       "registry: CISA KEV feed + mirror registered by core.kev")
@@ -94,12 +94,21 @@ def fake(body):
     return mock.MagicMock(side_effect=lambda *a, **k: io.BytesIO(body.encode()))
 
 
-with mock.patch("urllib.request.urlopen", fake(CSV)) as m:
+KEVMAP = json.dumps({"mapping_objects": [{"capability_id": "CVE-2099-0002", "mapping_type": "exploitation_technique",
+                                          "attack_object_id": "T1190"}]})
+
+
+def fake_mitre():
+    return mock.MagicMock(side_effect=lambda rq, *a, **k: io.BytesIO(
+        (KEVMAP if rq.full_url in mitre.KEV_MAP_URLS else '{}' if rq.full_url == mitre.KEV_TREE_URL else CSV).encode()))
+
+
+with mock.patch("urllib.request.urlopen", fake_mitre()) as m:
     o, _ = mitre_api.run({"scope": "navidb"})
     check(m.call_count == 0 and o["result"]["mapping_source"] == "bundled" and o["approved_by"] == "",
           "MITRE run, OFF + not approved → baked snapshot, urlopen never called")
     o, _ = mitre_api.run({"scope": "navidb", "approved": True})
-    check(m.call_count == 1 and o["result"]["mapping_source"] == "live" and o["approved_by"] == "user",
+    check(m.call_count == len(mitre.MAPPING_URLS) and o["result"]["mapping_source"] == "live" and o["approved_by"] == "user",
           "MITRE run, OFF + approved:true → live download")
 
 kev._CACHE.update(t=0.0, v=None)
@@ -121,9 +130,9 @@ s, _ = mitre_api.source({})
 check(s["auto_approved"] is True and s["source_id"] == "mitre", "MITRE source action reports auto_approved")
 
 kev._CACHE.update(t=0.0, v=None)
-with mock.patch("urllib.request.urlopen", fake(CSV)) as m:
+with mock.patch("urllib.request.urlopen", fake_mitre()) as m:
     o, _ = mitre_api.run({"scope": "navidb"})
-    check(m.call_count == 1 and o["result"]["mapping_source"] == "live" and o["approved_by"] == "settings",
+    check(m.call_count == len(mitre.MAPPING_URLS) and o["result"]["mapping_source"] == "live" and o["approved_by"] == "settings",
           "MITRE run, ON → downloads without approved:true")
 with mock.patch("urllib.request.urlopen", mock.MagicMock(side_effect=OSError("offline"))):
     o, _ = mitre_api.run({"scope": "navidb"})

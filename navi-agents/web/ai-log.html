@@ -1,0 +1,139 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1"/>
+<title>AI Prompt Log — navi Ensemble</title>
+<link rel="stylesheet" href="/static/console.css"/>
+<style>
+.kpi{display:flex;gap:10px;flex-wrap:wrap;margin:12px 0}
+.kpi .k{flex:1 1 120px;border:1px solid var(--line);border-radius:10px;background:var(--panel);padding:10px 12px;color:inherit;text-decoration:none}
+a.k:hover{border-color:var(--accent)}
+.kpi .v{font-size:22px;font-weight:800}.kpi .l{font-size:11px;color:var(--mut)}
+.st{display:inline-block;padding:2px 9px;border-radius:999px;font-size:11px;font-weight:700;border:1px solid var(--line);white-space:nowrap}
+.st.ok{color:var(--ok);background:rgba(52,211,153,.14)}
+.st.error{color:var(--crit);background:rgba(251,113,133,.14)}
+.via{font-size:11px;font-weight:700;color:var(--cx-7cc4ff)}
+td .mono,.dim{color:var(--mut)}
+#tbl th[data-k]{cursor:pointer;white-space:nowrap;user-select:none}#tbl th[data-k]:hover{color:var(--accent)}
+#tbl th .ar{font-size:10px;color:var(--accent);margin-left:3px}
+.flt{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin:0 0 8px}
+.flt select,.flt input{padding:5px 8px;border-radius:6px;border:1px solid var(--line);background:var(--bg-2);color:var(--ink);max-width:100%}
+.flt select{max-width:min(220px,58vw)}
+.txt{font-size:11.5px;max-width:380px}
+details.bf summary{cursor:pointer;color:var(--accent);font-size:11px}
+details.bf pre,.peek{font-family:var(--mono,ui-monospace,monospace);font-size:10.5px;max-width:420px;white-space:pre-wrap;word-break:break-word;color:var(--ink-2);margin:4px 0}
+.peek{max-height:4.4em;overflow:hidden}
+.byag{width:100%;margin:6px 0 14px}.byag td,.byag th{font-size:12px}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header class="top">
+    <div class="logo"><span class="hcrest brand" role="img" aria-label="navi Ensemble"></span></div>
+    <h1>AI Prompt Log <small>NAVI ENSEMBLE · EVERY MODEL CALL A SPECIALIST MADE</small></h1>
+    <div class="meta"><a class="btn ghost sm" href="/web/settings.html">⚙ Settings (model)</a> <a class="btn ghost sm" href="/web/agent-runs.html">🧾 Runs &amp; queries</a></div>
+  </header>
+  <p class="sub" style="margin:14px 0 0">A durable, append-only record of every call a specialist made to a model — one row per call: when, <b>which specialist</b> (and action) asked, <b>from where</b> (<span class="via">console</span> · <span class="via">mcp</span>), what it was for (the helper and the code that called it), <b>which provider and model</b> answered, the system prompt and the prompt, the answer, tokens in / out, time, and whether it worked. A <span class="st error">error</span> row is a call that failed — the specialist fell back to its deterministic path. Prompts can carry asset names, IPs and plugin output: the log lives in <span class="mono">tag_jobs.db</span> (owner-only). <span id="mode"></span></p>
+  <div class="kpi" id="kpi"></div>
+  <table class="byag" id="byag"></table>
+  <div class="flt">
+    <label class="sub">Specialist <select id="fAgent"><option value="">(any)</option></select></label>
+    <label class="sub">Via <select id="fVia"><option value="">(any)</option></select></label>
+    <label class="sub">Model <select id="fModel"><option value="">(any)</option></select></label>
+    <label class="sub">Result <select id="fResult"><option value="">(any)</option></select></label>
+    <label class="sub">From <input id="fFrom" type="date"></label>
+    <label class="sub">To <input id="fTo" type="date"></label>
+    <input id="fQ" placeholder="prompt / answer / purpose / error text…" style="flex:1;min-width:200px">
+    <button class="btn ghost sm" id="reset">✕ Clear filters</button>
+    <button class="btn ghost sm" id="refresh">↻ Refresh</button>
+    <button class="btn ghost sm" id="exportCsv" title="Download the rows matching the filters as CSV (full text)">⬇ Export CSV</button>
+  </div>
+  <p class="sub" id="fCount" style="margin:0 0 6px"></p>
+  <div id="flash" class="flash"></div>
+  <div style="overflow-x:auto">
+  <table id="tbl" class="norsz" style="table-layout:auto;width:100%"><thead><tr>
+    <th data-k="ts">When</th><th data-k="agent">Specialist</th><th data-k="via">Via</th><th data-k="caller">Purpose</th>
+    <th data-k="model">Model</th><th>Prompt</th><th>Answer</th><th data-k="tokens">Tokens in / out</th><th data-k="ms">Time</th><th data-k="result">Result</th></tr></thead>
+    <tbody><tr><td colspan="10" class="sub">loading…</td></tr></tbody></table></div>
+  <footer>AI Prompt Log · stored next to the Tagging log (<span class="mono">tag_jobs.db</span> · <span class="mono">ai_log</span>, append-only) · written only by <span class="mono">core/llm._messages</span> · survives restarts · read-only page · <span class="mono">NAVI_AI_LOG=0</span> turns it off, <span class="mono">NAVI_AI_LOG_TEXT=0</span> keeps metadata only</footer>
+</div>
+<script src="/static/brand.js"></script>
+<script src="/static/console.js"></script>
+<script>
+const API=agentApi('explore');
+let ROWS=[], TOTAL=0, LIMIT=500, SORT={k:'ts',dir:-1};
+const N=n=>Number(n||0).toLocaleString();
+const ts=t=>t?new Date(t*1000).toLocaleString():'—';
+const dur=ms=>ms==null?'—':(ms<1000?Math.round(ms)+' ms':(ms/1000).toFixed(1)+' s');
+const P=new URLSearchParams(location.search);
+function filters(){ const f={agent:fAgent.value,via:fVia.value,model:fModel.value,result:fResult.value,q:fQ.value.trim()};
+  if(fFrom.value) f.since=new Date(fFrom.value+'T00:00:00').getTime()/1000;
+  if(fTo.value) f.until=new Date(fTo.value+'T00:00:00').getTime()/1000+86400;
+  return f; }
+const fv=v=>(v==null||v==='')?'__none':String(v);
+function fillSel(sel, list, cur){ const o=['<option value="">(any)</option>'].concat((list||[]).map(x=>
+  '<option value="'+esc(fv(x.v))+'">'+esc(x.v||'(none)')+' ('+N(x.n)+')</option>'));
+  if(cur && !(list||[]).some(x=>fv(x.v)===cur)) o.push('<option value="'+esc(cur)+'">'+esc(cur==='__none'?'(none)':cur)+' (0)</option>');
+  sel.innerHTML=o.join(''); sel.value=cur||''; }
+function sv(r,k){ if(k==='ts'||k==='ms') return +r[k]||0; if(k==='tokens') return (+r.input_tokens||0)+(+r.output_tokens||0);
+  return String(r[k]==null?'':r[k]).toLowerCase(); }
+function txt(r,k,label){ const v=r[k]||''; if(!v) return '<span class="dim">—</span>';
+  const more=r[k+'_cut']?' <a href="#" data-full="'+r.id+'" style="color:var(--accent)">(cut — '+N(r[k+'_cut'])+' chars, show all)</a>':'';
+  return '<div class="peek">'+esc(v.slice(0,300))+'</div><details class="bf"><summary>'+label+'</summary><pre>'+esc(v)+'</pre>'+more+'</details>'; }
+function render(){
+  const k=SORT.k,d=SORT.dir; const v=ROWS.slice().sort((a,b)=>{ const x=sv(a,k),y=sv(b,k); return x<y?-d:x>y?d:(b.id-a.id); });
+  document.querySelectorAll('#tbl th[data-k]').forEach(th=>{ const a=th.querySelector('.ar'); if(a) a.remove();
+    if(th.dataset.k===k) th.insertAdjacentHTML('beforeend','<span class="ar">'+(d>0?'▲':'▼')+'</span>'); });
+  document.getElementById('fCount').textContent=N(TOTAL)+' call(s) match'+(TOTAL>ROWS.length?' — showing the newest '+N(ROWS.length)+' (narrow the filters, or ⬇ Export CSV for all)':'')+'.';
+  document.querySelector('#tbl tbody').innerHTML = v.length ? v.map(r=>`<tr>
+    <td class="dim" style="font-size:11px;white-space:nowrap">${esc(ts(r.ts))}</td>
+    <td>${r.agent?'<b>'+esc(r.agent)+'</b>':'<span class="dim">(outside a specialist)</span>'}${r.action?'<div class="dim mono" style="font-size:10.5px">'+esc(r.action)+'</div>':''}</td>
+    <td><span class="via">${esc(r.via||'')}</span></td>
+    <td class="mono" style="font-size:10.5px;max-width:220px;word-break:break-word">${esc(r.caller||'')}</td>
+    <td style="font-size:11.5px">${esc(r.model||'')}<div class="dim" style="font-size:10.5px">${esc(r.provider||'')} · max ${N(r.max_tokens)}</div></td>
+    <td class="txt">${r.system?'<details class="bf"><summary>system prompt</summary><pre>'+esc(r.system)+'</pre></details>':''}${txt(r,'prompt','full prompt')}</td>
+    <td class="txt">${r.result==='error'?'<span style="color:var(--crit);font-size:11.5px">'+esc(r.error||'')+'</span>':txt(r,'response','full answer')}</td>
+    <td style="white-space:nowrap">${r.input_tokens!=null?N(r.input_tokens)+' / '+N(r.output_tokens):'<span class="dim">—</span>'}${r.truncated?'<div class="dim" style="font-size:10.5px">text cut to fit the log</div>':''}</td>
+    <td style="white-space:nowrap">${esc(dur(r.ms))}</td>
+    <td><span class="st ${esc(r.result||'')}">${esc(r.result||'')}</span></td></tr>`).join('')
+    : '<tr><td colspan="10" class="sub">'+(TOTAL||Object.values(filters()).some(x=>x)?'No calls match the filters.':'No model calls yet. Configure a model in <a href="/web/settings.html">Settings</a> and use a specialist\'s ✨ Ask (or an MCP client) — every call lands here.')+'</td></tr>';
+  document.querySelectorAll('a[data-full]').forEach(a=>a.onclick=async e=>{ e.preventDefault();
+    const o=await API.post('ai_log_get',{id:+a.dataset.full}); if(!o||!o.ok) return;
+    const i=ROWS.findIndex(x=>x.id===o.row.id); if(i>=0){ ROWS[i]=o.row; render(); } });
+}
+function kpis(s, fc){ const t=(s&&s.totals)||{}; const R={}; (fc.result||[]).forEach(x=>R[x.v]=x.n);
+  const card=(v,l,key,val)=>`<a class="k" href="#" data-key="${esc(key)}" data-val="${esc(val)}"><div class="v">${v}</div><div class="l">${esc(l)}</div></a>`;
+  document.getElementById('kpi').innerHTML=card(N(t.calls),'model calls','','')+card(N((fc.agent||[]).length),'specialists that asked','','')
+    +card(N(t.inp),'input tokens','','')+card(N(t.outp),'output tokens','','')
+    +card(dur(t.ms&&t.calls?t.ms/t.calls:null),'average call','','')+card(N(R.error),'failed calls','result','error');
+  document.querySelectorAll('#kpi a[data-key]').forEach(a=>a.onclick=e=>{ e.preventDefault(); if(a.dataset.key==='result'){ fResult.value=a.dataset.val; load(); } });
+  const by=(s&&s.by_agent)||[];
+  document.getElementById('byag').innerHTML=by.length?'<thead><tr><th>Specialist</th><th>Calls</th><th>Tokens in</th><th>Tokens out</th><th>Avg</th><th>Slowest</th><th>Failed</th><th>Last</th></tr></thead><tbody>'+
+    by.map(b=>'<tr><td><a href="#" data-ag="'+esc(fv(b.agent))+'" style="color:var(--accent)">'+esc(b.agent||'(outside a specialist)')+'</a></td><td>'+N(b.calls)+'</td><td>'+N(b.inp)+'</td><td>'+N(b.outp)+'</td><td>'+dur(b.avg_ms)+'</td><td>'+dur(b.max_ms)+'</td><td>'+N(b.errors)+'</td><td class="dim" style="font-size:11px">'+esc(ts(b.last))+'</td></tr>').join('')+'</tbody>':'';
+  document.querySelectorAll('#byag a[data-ag]').forEach(a=>a.onclick=e=>{ e.preventDefault(); fAgent.value=a.dataset.ag; load(); }); }
+let LOADING=0;
+async function load(){
+  const my=++LOADING; let o;
+  try{ o=await API.post('ai_log',Object.assign({limit:LIMIT},filters())); }catch(e){ flash('flash','✗ '+esc(e.message),'crit'); return; }
+  if(my!==LOADING) return;
+  if(!o||!o.ok){ flash('flash','✗ '+esc((o&&o.error)||'could not read the AI prompt log'),'crit'); return; }
+  flashClear('flash'); ROWS=o.rows||[]; TOTAL=o.total||0; const fc=o.facets||{};
+  document.getElementById('mode').innerHTML=!o.enabled?'<b style="color:var(--crit)">Logging is OFF (NAVI_AI_LOG=0) — new calls are not recorded.</b>':(!o.keeps_text?'<b>Metadata only (NAVI_AI_LOG_TEXT=0)</b> — prompts and answers are not stored.':'');
+  fillSel(fAgent,fc.agent,fAgent.value); fillSel(fVia,fc.via,fVia.value); fillSel(fModel,fc.model,fModel.value); fillSel(fResult,fc.result,fResult.value);
+  kpis(o.summary,fc); render();
+}
+document.querySelectorAll('#tbl th[data-k]').forEach(th=>th.onclick=()=>{ const k=th.dataset.k;
+  SORT=SORT.k===k?{k,dir:-SORT.dir}:{k,dir:(k==='ts'||k==='ms'||k==='tokens')?-1:1}; render(); });
+['fAgent','fVia','fModel','fResult','fFrom','fTo'].forEach(id=>document.getElementById(id).onchange=load);
+let qt=null; fQ.oninput=()=>{ clearTimeout(qt); qt=setTimeout(load,300); };
+document.getElementById('refresh').onclick=load;
+document.getElementById('reset').onclick=()=>{ ['fAgent','fVia','fModel','fResult','fFrom','fTo','fQ'].forEach(id=>document.getElementById(id).value=''); history.replaceState(null,'',location.pathname); load(); };
+document.getElementById('exportCsv').onclick=()=>hExport(()=>API.post('ai_log_export',Object.assign({refresh:true},filters())),'ai-log');
+/* deep links: ?agent=…, ?via=…, ?result=…, ?q=… */
+(function(){ const pre=(sel,k)=>{ const v=P.get(k); if(v!=null){ sel.innerHTML='<option value="">(any)</option><option value="'+esc(v)+'">'+esc(v||'(none)')+'</option>'; sel.value=v; } };
+  pre(fAgent,'agent'); pre(fVia,'via'); pre(fResult,'result'); if(P.get('q')) fQ.value=P.get('q'); })();
+load();
+</script>
+</body>
+</html>

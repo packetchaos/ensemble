@@ -43,4 +43,5 @@ current technique (T1685) automatically.
 
 - Threat is technique-level. No public feed scores individual misconfigurations, so two controls that enable the same technique share its threat. The page says so.
 - WARNING results (manual review) are counted but not rated.
-- The KEV catalog is the one the CISA KEV specialist last fetched, else the bundled snapshot. This agent never downloads it.
+- The KEV-to-ATT&CK mapping is partial: CTID has mapped about a third of the KEV catalog, through its July 2025 release. An unmapped KEV entry adds nothing to threat (it still counts in the exposure part). The page shows how many are mapped.
+- The KEV catalog and the mapping are the newest this console has: the last approved download (Settings → **Threat data**, the CISA KEV and MITRE pages, or Run the Ensemble with downloads approved), else the bundled copies. This agent never downloads them. When they change, a cached run stays on the page with a note to press ▶ Run.

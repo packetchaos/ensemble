@@ -1,16 +1,16 @@
 {
   "bomFormat": "CycloneDX",
   "specVersion": "1.6",
-  "serialNumber": "urn:uuid:a44baaae-0614-5add-ad0e-d410c06212c5",
+  "serialNumber": "urn:uuid:9e89090e-ec10-5283-8d5c-8a1045f20dff",
   "version": 1,
   "metadata": {
-    "timestamp": "2026-12-24T05:45:25Z",
+    "timestamp": "2026-12-29T15:43:50Z",
     "tools": {
       "components": [
         {
           "type": "application",
           "name": "tools/sbom.py",
-          "version": "2.47.571"
+          "version": "2.47.572"
         }
       ]
     },
@@ -18,7 +18,7 @@
       "type": "application",
       "bom-ref": "navi-ensemble",
       "name": "navi Ensemble",
-      "version": "2.47.571",
+      "version": "2.47.572",
       "description": "Local web console of exposure-management specialists over navi.db (Tenable VM / Tenable One)",
       "supplier": {
         "name": "Casey Reid (packetchaos)"
@@ -30,7 +30,7 @@
           }
         }
       ],
-      "purl": "pkg:github/packetchaos/ensemble@2.47.571",
+      "purl": "pkg:github/packetchaos/ensemble@2.47.572",
       "externalReferences": [
         {
           "type": "vcs",
@@ -1040,7 +1040,8 @@
       "bom-ref": "svc:ctid-mappings-explorer-att-ck",
       "name": "CTID Mappings Explorer (ATT&CK)",
       "endpoints": [
-        "https://raw.githubusercontent.com/center-for-threat-informed-defense/"
+        "https://raw.githubusercontent.com/center-for-threat-informed-defense/",
+        "https://api.github.com/repos/center-for-threat-informed-defense/"
       ],
       "authenticated": false,
       "x-trust-boundary": true,

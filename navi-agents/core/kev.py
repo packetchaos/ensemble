@@ -8,7 +8,8 @@ catalog (human-approved, like Mitre's download — or auto-approved via Settings
 core.downloads) and joins it to navi.db by CVE.
 
 Catalog source priority: user upload → cisa.gov feed → CISA's official GitHub mirror
-(cisagov/kev-data) → the bundled snapshot (agents/cisakev/kev_catalog.json).
+(cisagov/kev-data) → the newer of the last approved download (core.threatdata) and the bundled
+snapshot (agents/cisakev/kev_catalog.json).
 
 Everything here is READ-ONLY over navi.db. Tagging stays in agents/cisakev (gated,
 through core.navi_cli — tag-by-CVE: the CVE is the selector, the tag lands on the
@@ -23,7 +24,7 @@ import threading
 import time
 import urllib.request
 
-from core import db, downloads, hx_summary, tagscope
+from core import db, downloads, hx_summary, tagscope, threatdata
 
 FEED_URLS = (
     "https://www.cisa.gov/sites/default/files/feeds/known_exploited_vulnerabilities.json",
@@ -56,17 +57,58 @@ def _slim(doc: dict) -> dict:
             "count": len(vs), "vulnerabilities": vs}
 
 
+_BMEMO = {}
+
+
+def _bundled():
+    st = os.stat(BUNDLED)
+    sig = (st.st_mtime_ns, st.st_size)
+    if _BMEMO.get("sig") != sig:
+        with open(BUNDLED, encoding="utf-8") as f:
+            _BMEMO.update(cat=json.load(f), sig=sig)
+    return _BMEMO["cat"]
+
+
+def _released(cat):
+    return str((cat or {}).get("dateReleased") or "")
+
+
+def offline_catalog():
+    """(catalog, "saved" | "bundled" | "unavailable") — the newer of the two; never the network."""
+    try:
+        b = _bundled()
+    except Exception:
+        b = None
+    s = threatdata.load(threatdata.KEV)
+    if s and s["version"] >= _released(b):
+        return {"catalogVersion": s.get("catalogVersion"), "dateReleased": s["version"],
+                "count": len(s["rows"]), "vulnerabilities": s["rows"]}, "saved"
+    return (b, "bundled") if b else ({"vulnerabilities": [], "count": 0}, "unavailable")
+
+
+def save_catalog(cat, via):
+    """Keep a downloaded / uploaded catalog for every specialist. (saved, reason)."""
+    cur, _ = offline_catalog()
+    return threatdata.save(threatdata.KEV, cat.get("vulnerabilities"), _released(cat), _released(cur),
+                           len(cur.get("vulnerabilities") or ()), catalogVersion=cat.get("catalogVersion"), via=via)
+
+
 def fetch_catalog(json_text: str = "", force: bool = False, timeout: int = 30,
                   allow_live: bool = True):
     """Return (catalog, source). Cached in-process for NAVI_KEV_CACHE_S.
     allow_live=False (download not approved — see core.downloads) never touches the
-    network: it reuses a catalog already fetched this session, else the bundled snapshot."""
+    network: the newest catalog this console has — fetched this session, saved or bundled."""
     if json_text and json_text.strip():
         return _slim(json.loads(json_text)), "upload"
     now = time.time()
     with _LOCK:
-        if (not force or not allow_live) and _CACHE["v"] and now - _CACHE["t"] < _TTL:
-            return _CACHE["v"]
+        hit = _CACHE["v"] if (not force or not allow_live) and now - _CACHE["t"] < _TTL else None
+    if hit:
+        if not allow_live:                     # another process (MCP, a scheduled run) may have saved a newer one
+            off = offline_catalog()
+            if _released(off[0]) > _released(hit[0]):
+                return off
+        return hit
     for i, url in enumerate(FEED_URLS if allow_live else ()):
         try:
             req = urllib.request.Request(url, headers={"User-Agent": "navi-agents-kev"})
@@ -74,18 +116,21 @@ def fetch_catalog(json_text: str = "", force: bool = False, timeout: int = 30,
             out = (_slim(doc), "live" if i == 0 else "mirror")
             with _LOCK:
                 _CACHE["t"], _CACHE["v"] = now, out
+            save_catalog(out[0], out[1])       # approved → every specialist reads it from now on
             return out
         except Exception:
             continue
-    try:
-        with open(BUNDLED, encoding="utf-8") as f:
-            out = (json.load(f), "bundled")
-        if allow_live:
-            with _LOCK:   # offline: don't retry both URLs (30 s timeouts) on every call — retry in 5 min
-                _CACHE["t"], _CACHE["v"] = now - _TTL + 300, out
-        return out
-    except Exception:
-        return {"vulnerabilities": [], "count": 0}, "unavailable"
+    out = offline_catalog()
+    if allow_live and out[1] != "unavailable":
+        with _LOCK:   # offline: don't retry both URLs (30 s timeouts) on every call — retry in 5 min
+            _CACHE["t"], _CACHE["v"] = now - _TTL + 300, out
+    return out
+
+
+def forget():
+    """Drop the in-process copy (Settings → Threat data after an upload or a reset)."""
+    with _LOCK:
+        _CACHE["t"], _CACHE["v"] = 0.0, None
 
 
 # ---------------------------------------------------------------- helpers

@@ -7,14 +7,18 @@ Four jobs:
   • db_checks        — is each navi.db table populated? (routes/paths/epss/…).
   • navi_start/poll  — run long `navi config update <kind>` in a live CLI window.
   • token usage      — Anthropic input/output tokens since server start (via core.llm).
+  • threat_*         — the KEV catalog and KEV-to-ATT&CK mapping in use: status, refresh, upload, reset
+                       (core.threatdata).
   • downloads        — Auto-approve downloads switch + the registered external sources
                        (core.downloads); cheap, read by every page that downloads.
 """
 from core.errors import swallowed as _swallowed  # no silent excepts
+import json
 import os
+import re
 import urllib.parse
 
-from core import cli_jobs, config_store, crown, slaclock, db, downloads, gates, hx_optimize, llm, navi_cli, security, tagname
+from core import cli_jobs, config_store, crown, slaclock, db, downloads, gates, threatdata, hx_optimize, llm, navi_cli, security, tagname
 
 # Environment variables surfaced on the page. secret=True → value is masked and never
 # echoed back; an empty submit for a secret means "leave unchanged" (don't wipe it).
@@ -513,6 +517,82 @@ def downloads_status(p):
     return downloads.status((p or {}).get("id") or None), 200
 
 
+def _threat(extra=None, code=200):
+    return {"ok": True, **threatdata.status(), **(extra or {})}, code
+
+
+def threat_status(p):
+    """The KEV catalog and KEV-to-ATT&CK mapping every specialist reads now. No network."""
+    return _threat()
+
+
+def threat_refresh(p):
+    """Download both from CISA and MITRE's center and keep them. Needs the user's approval
+    (approved:true from the button, or Auto-approve downloads); one failing leaves the other."""
+    from core import kev, mitre
+    if not downloads.allowed(p)[0]:
+        return {"ok": False, "error": "approve the download first (approved: true)"}, 400
+    before, notes = threatdata.versions(), []
+    cat, src = kev.fetch_catalog(force=True)
+    if src not in ("live", "mirror"):
+        notes.append("the CISA KEV catalog could not be downloaded")
+    elif kev.offline_catalog()[0].get("dateReleased") != cat.get("dateReleased"):
+        notes.append("the KEV catalog was not kept: " + (kev.save_catalog(cat, src)[1] or "unknown reason"))
+    rows, src = mitre.fetch_mapping()
+    if src != "live":
+        notes.append("the KEV-to-ATT&CK mapping could not be downloaded")
+    elif mitre.best_mapping()[1]["source"] != "saved":
+        notes.append("the mapping was not kept: it is not newer than the bundled one, or the folder is read-only")
+    return _threat({"changed": threatdata.versions() != before, "notes": notes})
+
+
+def _threat_edit(p, what):
+    if not gates.client_is_loopback():
+        return {"ok": False, "error": f"{what} can only be done from this machine (a loopback browser)."}, 403
+    if not gates.confirmed(p):
+        return {"ok": False, "needs_confirm": True, "error": f"{what} changes every specialist's threat data — send confirm: true"}, 400
+    return None
+
+
+def threat_upload(p):
+    """Offline refresh: CISA's KEV JSON or a Mappings Explorer KEV JSON, told apart by content."""
+    from core import kev, mitre
+    bad = _threat_edit(p, "Uploading threat data")
+    if bad:
+        return bad
+    text = str(p.get("text") or "")
+    try:
+        doc = json.loads(text)
+        if isinstance(doc, dict) and isinstance(doc.get("vulnerabilities"), list):
+            what = "KEV catalog"
+            cat = kev._slim(doc)
+            if not all(re.fullmatch(r"CVE-\d{4}-\d{3,}", str(v.get("cveID") or "")) for v in cat["vulnerabilities"]):
+                raise ValueError("not CISA's KEV catalog")
+            ok, why = kev.save_catalog(cat, "upload")
+        elif isinstance(doc, dict) and isinstance(doc.get("mapping_objects"), list):
+            what = "KEV-to-ATT&CK mapping"
+            ok, why = mitre.save_mapping(*mitre.mapping_from_upload(text), "upload")
+        else:
+            raise ValueError("neither CISA's KEV catalog nor a Mappings Explorer KEV mapping")
+    except (ValueError, TypeError, AttributeError, KeyError) as e:
+        return {"ok": False, "error": f"not usable: {str(e)[:200]}"}, 400
+    if not ok:
+        return {"ok": False, "error": f"{what} not used: {why}"}, 400
+    kev.forget()
+    return _threat({"uploaded": what})
+
+
+def threat_reset(p):
+    """Back to the data this build ships with."""
+    from core import kev
+    bad = _threat_edit(p, "Resetting threat data")
+    if bad:
+        return bad
+    gone = threatdata.reset()
+    kev.forget()
+    return _threat({"removed": gone})
+
+
 def sbom(p):
     """Software bill of materials (read). installed=true → the versions present in THIS Python
     (navi-pro, the web framework, CPython…); otherwise the declared ranges committed in sbom/.
@@ -532,7 +612,8 @@ def sbom(p):
             "components": len(cdx["components"]), "services": len(cdx["services"])}, 200
 
 
-ACTIONS = {"status": status, "downloads": downloads_status, "sbom": sbom, "set_env": set_env, "config_mode": config_mode, "db_checks": db_checks,
+ACTIONS = {"threat_status": threat_status, "threat_refresh": threat_refresh, "threat_upload": threat_upload,
+           "threat_reset": threat_reset, "status": status, "downloads": downloads_status, "sbom": sbom, "set_env": set_env, "config_mode": config_mode, "db_checks": db_checks,
            "navi_start": navi_start, "navi_poll": navi_poll, "navi_jobs": navi_jobs,
            "navi_rebuild": navi_rebuild, "asset_delta": asset_delta,
            "hx_status": hx_status, "hx_optimize": hx_optimize_run, "hx_cancel": hx_cancel,

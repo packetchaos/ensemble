@@ -2,7 +2,7 @@
 
 snapshot — the page's read. The whole CPR rollup cached on disk per navi.db signature (+ the
            crown-jewel line and the technique-weights source) in core/snapcache.
-             {}            cached result if navi.db is unchanged, else a background build
+             {}            cached result if navi.db and the threat data are unchanged, else a background build
              {peek:true}   what's cached / building right now; never computes
              {force:true}  rebuild even if cached
              {tag_scope:{key,value}}  one tag's assets — a SECOND cache, so a tag view never
@@ -18,7 +18,7 @@ The tag switcher is the hub's shared tag_scopes (mountTagScope); this agent adds
 """
 import datetime
 
-from core import config_priority as engine, crown as _crown, jobq, navi_cli, snapcache, tagscope
+from core import config_priority as engine, crown as _crown, jobq, navi_cli, snapcache, tagscope, threatdata
 from core.gates import confirmed
 from .agent import ConfigPriorityAgent
 
@@ -69,8 +69,10 @@ def snapshot(p):
                                       "Tenable reaches navi.db after `navi config update assets`"}, 200
     st = store.state(extra=extra)
     snap, bld = st["snap"], st["building"]
-    base = {"ok": True, "agent": AGENT.meta(), "writes": _writes()}
-    if snap and (p.get("peek") or (not p.get("force"))):
+    base = {"ok": True, "agent": AGENT.meta(), "writes": _writes(), "threat_now": threatdata.versions()}
+    rated = ((((snap or {}).get("result") or {}).get("method") or {}).get("threat") or {})
+    fresh = all(rated.get(x) == v2 for x, v2 in base["threat_now"].items())   # ▶ Run re-rates on new threat data
+    if snap and (p.get("peek") or (fresh and not p.get("force"))):
         return dict(base, result=snap, cached=True, stale=_stale(snap), building=bld), 200
     if p.get("peek") or bld:
         return dict(base, result=None, building=bld), 200

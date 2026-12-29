@@ -1,7 +1,12 @@
 """MITRE ATT&CK tagging — follows the navi-enrich skill recipe.
 
-Recipe (navi skill `tag-by-cve-external-csv`): download the Center for Threat-
-Informed Defense ATT&CK->CVE mapping CSV and tag the ASSETS whose findings cite
+Mapping = two Center for Threat-Informed Defense lists: the attack_to_cve CSV (CVEs through
+2020, no longer maintained) and the Mappings Explorer KEV mapping (CISA KEV entries, 2007 to
+2025). A CVE in both uses the KEV mapping, the newer analysis. Both together are baked into
+agents/mitre/attack_to_cve.csv (tools/refresh_threat_data.py rebuilds it). An approved download
+finds CTID's newest KEV release itself and is kept (core.threatdata) for every specialist.
+
+Recipe (navi skill `tag-by-cve-external-csv`): download the mapping and tag the ASSETS whose findings cite
 each mapped CVE with up to three `Mitre` values (Primary Impact, Secondary Impact,
 Exploit Technique). The CVE is only the selector: navi's tag-by-CVE function
 (`navi enrich tag --cve`) resolves the affected assets and the tag lands on them.
@@ -19,14 +24,26 @@ import os
 import re
 import urllib.request
 
-from core import db, downloads, tagscope
+from core import db, downloads, tagscope, threatdata
 from core import crown as _crown   # the one crown-jewel definition (Settings, default 8)
 
 CSV_URL = ("https://raw.githubusercontent.com/center-for-threat-informed-defense/"
            "attack_to_cve/master/Att%26ckToCveMappings.csv")
+# The KEV mapping is published per release (ATT&CK version / KEV date in the path). KEV_TREE_URL lists
+# the repo, so a download takes the newest; these two name the release that is bundled.
+KEV_TREE_URL = ("https://api.github.com/repos/center-for-threat-informed-defense/mappings-explorer/"
+                "git/trees/main?recursive=1")
+KEV_RAW = "https://raw.githubusercontent.com/center-for-threat-informed-defense/mappings-explorer/main/"
+KEV_MAP_RELEASE = "07.28.2025"
+KEV_MAP_ATTACK = "16.1"
+KEV_MAP_URLS = tuple(
+    KEV_RAW + f"mappings/kev/attack-{KEV_MAP_ATTACK}/kev-{KEV_MAP_RELEASE}/{dom}/"
+    f"kev-{KEV_MAP_RELEASE}_attack-{KEV_MAP_ATTACK}-{dom}.json" for dom in ("enterprise", "mobile"))
+MAPPING_URLS = (CSV_URL, KEV_TREE_URL) + KEV_MAP_URLS
+TAG_VALUE_MAX = 50        # Tenable refuses a longer tag value
 SOURCE_ID = "mitre"
-downloads.register(SOURCE_ID, "MITRE ATT&CK→CVE mapping", [CSV_URL], agent="mitre",
-                   purpose="Center for Threat-Informed Defense attack_to_cve CSV — drives "
+downloads.register(SOURCE_ID, "MITRE ATT&CK→CVE mapping", list(MAPPING_URLS), agent="mitre",
+                   purpose="Center for Threat-Informed Defense attack_to_cve CSV + KEV mapping — drives "
                            "MITRE ATT&CK tagging and the Insights ATT&CK tile.",
                    fallback="baked snapshot agents/mitre/attack_to_cve.csv")
 # baked-in snapshot used as a fallback when the live download is unavailable
@@ -99,24 +116,157 @@ def parse_rows(text: str) -> list[dict]:
     return rows
 
 
+_KEV_FIELD = {"primary_impact": "primary", "secondary_impact": "secondary",
+              "exploitation_technique": "technique", "uncategorized": "uncategorized"}
+
+
+def parse_kev_mapping(text: str) -> list[dict]:
+    """Mappings Explorer KEV JSON → the same per-CVE rows as parse_rows()."""
+    out = {}
+    for m in json.loads(text)["mapping_objects"]:
+        cve = _CVE.fullmatch(str(m.get("capability_id") or "").strip())
+        field = _KEV_FIELD.get(m.get("mapping_type"))
+        tid = str(m.get("attack_object_id") or "").strip()
+        if not (cve and field and _TID.fullmatch(tid)):
+            continue
+        ids = out.setdefault(cve.group(0).upper(), {}).setdefault(field, [])
+        if tid not in ids:
+            ids.append(tid)
+    return [{"cve": c, **{f: "; ".join(v.get(f, ())) for f in _KEV_FIELD.values()}}
+            for c, v in out.items()]
+
+
+def merge_rows(base: list, *newer: list) -> list[dict]:
+    """base + newer lists; a CVE in a newer list replaces its base rows (never a blend of the two)."""
+    rows = list(base)
+    for more in newer:
+        have = {r["cve"] for r in more}
+        rows = [r for r in rows if r["cve"] not in have] + list(more)
+    return rows
+
+
+def kev_rows(texts) -> list[dict]:
+    """The KEV mapping's domain files as one list — a CVE in two domains keeps both sets of ids."""
+    by = {}
+    for t in texts:
+        for r in parse_kev_mapping(t):
+            cur = by.setdefault(r["cve"], {"cve": r["cve"], **dict.fromkeys(_KEV_FIELD.values(), "")})
+            for f in _KEV_FIELD.values():
+                ids = [x for x in (cur[f] + "; " + r[f]).split("; ") if x]
+                cur[f] = "; ".join(dict.fromkeys(ids))
+    return list(by.values())
+
+
+def _download(url, timeout):
+    req = urllib.request.Request(url, headers={"User-Agent": "navi-agents-mitre"})
+    return urllib.request.urlopen(req, timeout=timeout).read().decode("utf-8", "replace")
+
+
+def tag_values(label: str, val: str) -> list[str]:
+    """'<label>: <ids>' as one tag value, or several when it would pass Tenable's length limit."""
+    whole = f"{label}: {val}"
+    if len(whole) <= TAG_VALUE_MAX:
+        return [whole]
+    out = []
+    for part in [x.strip() for x in re.split(r"[;,]", val) if x.strip()]:
+        if out and len(out[-1]) + 2 + len(part) <= TAG_VALUE_MAX:
+            out[-1] += "; " + part
+        else:
+            out.append(f"{label}: {part}")
+    return out
+
+
+_KEV_PATH = re.compile(r"mappings/kev/attack-(\d+(?:\.\d+)*)/kev-(\d\d)\.(\d\d)\.(\d{4})/"
+                       r"(enterprise|mobile|ics)/[\w.\-]+\.json")
+
+
+def _iso_release(rel):
+    m, d, y = rel.split(".")
+    return f"{y}-{m}-{d}"
+
+
+BUNDLED_INFO = {"release": _iso_release(KEV_MAP_RELEASE), "attack": KEV_MAP_ATTACK, "source": "bundled"}
+
+
+def latest_kev_release(timeout=30):
+    """(urls, {release, attack}) of CTID's newest KEV mapping; the bundled release's when the
+    listing can't be read."""
+    try:
+        found = {}
+        for t in json.loads(_download(KEV_TREE_URL, timeout)).get("tree") or []:
+            m = _KEV_PATH.fullmatch(str(t.get("path") or ""))
+            if m:
+                key = (f"{m[4]}-{m[2]}-{m[3]}", tuple(int(x) for x in m[1].split(".")), m[1])
+                found.setdefault(key, []).append((m[5], KEV_RAW + m[0]))
+        if found:
+            key = max(found)
+            if key[0] >= BUNDLED_INFO["release"]:
+                return [u for _, u in sorted(found[key])], {"release": key[0], "attack": key[2]}
+    except Exception as _e:
+        _swallowed(_e)
+    return list(KEV_MAP_URLS), {k: BUNDLED_INFO[k] for k in ("release", "attack")}
+
+
+_BMAP = {}
+
+
+def best_mapping():
+    """(rows, {release, attack, source}) — the newer of the saved and the bundled mapping, no network."""
+    s = threatdata.load(threatdata.MAPPING)
+    if s and s["version"] >= BUNDLED_INFO["release"]:
+        return s["rows"], {"release": s["version"], "attack": s.get("attack") or "", "source": "saved"}
+    try:
+        st = os.stat(BUNDLED_CSV)
+        sig = (st.st_mtime_ns, st.st_size)
+        if _BMAP.get("sig") != sig:
+            with open(BUNDLED_CSV, encoding="utf-8-sig") as f:
+                _BMAP.update(rows=parse_rows(f.read()), sig=sig)
+        return _BMAP["rows"], dict(BUNDLED_INFO)
+    except Exception:
+        return [], {"release": "", "attack": "", "source": "unavailable"}
+
+
+def save_mapping(rows, info, via):
+    """Keep a downloaded / uploaded mapping for every specialist. (saved, reason)."""
+    cur, ci = best_mapping()
+    return threatdata.save(threatdata.MAPPING, rows, info["release"], ci["release"], len(cur),
+                           attack=info["attack"], via=via)
+
+
+def mapping_from_upload(text):
+    """(rows, info) from a Mappings Explorer KEV JSON file, laid over the mapping in use."""
+    meta = json.loads(text).get("metadata") or {}
+    m = re.fullmatch(r"(\d{1,2})/(\d{1,2})/(\d{4})", str(meta.get("mapping_framework_version") or ""))
+    new = kev_rows([text])
+    if meta.get("mapping_framework") != "kev" or not m or not new:
+        raise ValueError("not a CTID Mappings Explorer KEV mapping (JSON)")
+    return (merge_rows(best_mapping()[0], new),
+            {"release": f"{m[3]}-{int(m[1]):02d}-{int(m[2]):02d}", "attack": str(meta.get("attack_version") or "")})
+
+
 def fetch_mapping(url: str = CSV_URL, timeout: int = 30, csv_text: str = "",
                   allow_live: bool = True) -> tuple[list[dict], str]:
-    """Return (rows, source). Priority: user upload → live download → baked snapshot.
+    """Return (rows, source). Priority: user upload → live download (then kept for every
+    specialist) → the newer of the last download ("saved") and the baked snapshot ("bundled").
+    A live download needs every list: with one missing, those are the fuller answer.
     allow_live=False (download not approved — see core.downloads) skips the network."""
     if csv_text and csv_text.strip():
         return parse_rows(csv_text), "upload"
     try:
         if not allow_live:
             raise RuntimeError("live download not approved")
-        req = urllib.request.Request(url, headers={"User-Agent": "navi-agents-mitre"})
-        raw = urllib.request.urlopen(req, timeout=timeout).read().decode("utf-8", "replace")
-        return parse_rows(raw), "live"
+        base = parse_rows(_download(url, timeout))
+        urls, info = latest_kev_release(timeout)
+        kev_map = kev_rows([_download(u, timeout) for u in urls])
+        if not (base and kev_map):
+            raise RuntimeError("a mapping list came back empty")
+        rows = merge_rows(base, kev_map)
+        if url == CSV_URL:
+            save_mapping(rows, info, "live")
+        return rows, "live"
     except Exception:
-        try:
-            with open(BUNDLED_CSV, encoding="utf-8") as f:
-                return parse_rows(f.read()), "bundled"
-        except Exception:
-            return [], "unavailable"
+        rows, info = best_mapping()
+        return rows, info["source"]
 
 
 def _hx(db_path=None) -> bool:
@@ -244,8 +394,9 @@ def build_plan(db_path=None, scope: str = "navidb", url: str = CSV_URL,
             labels.append(("Technique", r["uncategorized"]))
         for label, val in labels:
             if val and val.lower() != "nan":
-                actions.append({"cve": r["cve"], "category": "Mitre", "value": f"{label}: {val}",
-                                "role": label, "techniques": technique_ids(val)})
+                for tv in tag_values(label, val):
+                    actions.append({"cve": r["cve"], "category": "Mitre", "value": tv,
+                                    "role": label, "techniques": technique_ids(tv.split(": ", 1)[1])})
     # crown jewels (core.crown — build 527) that carry ATT&CK-mapped CVEs (aligns w/ the insights tile)
     cset = {r["cve"] for r in mapping}
     high = {}
@@ -315,7 +466,7 @@ def build_plan(db_path=None, scope: str = "navidb", url: str = CSV_URL,
 
     return {"csv_rows": len(mapping), "navi_cves": len(nv),
             "matched_cves": len(matched), "actions": actions, "scope": scope,
-            "mapping_source": source, "url": CSV_URL, "high_acr": high_acr,
+            "mapping_source": source, "url": CSV_URL, "urls": list(MAPPING_URLS), "high_acr": high_acr,
             "metrics": metrics, "techniques": tech_rows,
             "attack": {"tactics": A.get("tactics", []), "modified": A.get("modified")},
             **({"tag_scope": tagscope.describe(tag_key, tag_value, db_path)} if scoped else {})}

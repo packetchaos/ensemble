@@ -45,7 +45,7 @@
     <div class="toolbar">
       <div class="filterbtns" id="scope"><button data-s="navidb" class="on">CVEs in navi.db</button><button data-s="all">Full mapping</button></div>
       <label class="btn ghost sm" style="cursor:pointer">⬆ Upload CSV<input id="csvFile" type="file" accept=".csv,text/csv" style="display:none"></label>
-      <a class="btn ghost sm" id="dlCsv" href="#" target="_blank" rel="noopener">⬇ Download official CSV ↗</a>
+      <a class="btn ghost sm" id="dlCsv" href="#" target="_blank" rel="noopener">⬇ CVE list through 2020 (CSV) ↗</a>
       <span class="chip" id="counts"></span>
     </div>
   </section>
@@ -115,8 +115,8 @@ async function run(){
 function renderMetrics(){
   // shade/count the matrix by assets for navi.db scope; by CVEs for the full mapping (few of those sit on assets)
   const m=PLAN.metrics||{}, byAssets=scope==='navidb' && (m.assets_affected||0)>0;
-  const src={live:'● live download',bundled:'◆ baked snapshot',upload:'⬆ your upload',unavailable:'✗ no source'}[PLAN.mapping_source]||PLAN.mapping_source||'';
-  document.getElementById('counts').textContent=`${N(PLAN.csv_rows)} CSV rows · ${N(PLAN.navi_cves)} CVEs ${inNavi()} · ${src}`;
+  const src={live:'● live download',saved:'◆ last download',bundled:'◆ baked snapshot',upload:'⬆ your upload',unavailable:'✗ no source'}[PLAN.mapping_source]||PLAN.mapping_source||'';
+  document.getElementById('counts').textContent=`${N(PLAN.csv_rows)} mapped CVE rows · ${N(PLAN.navi_cves)} CVEs ${inNavi()} · ${src}`;
   // 📊 At a glance (shared renderGlance template): the ATT&CK exposure — assets, techniques,
   // tactics, CVEs — then one filter chip per mapping type (Primary / Secondary Impact, Exploit)
   const roles=m.roles||[];
@@ -218,14 +218,14 @@ async function requestApprove(onOpen){
   const auto=await downloadsAutoApproved('mitre');
   if(auto){ APPROVED=true; document.getElementById('approve').style.display='none';
     const n=document.getElementById('dlNote'); n.style.display='';
-    n.innerHTML='⬇ Auto-approved download: <span class="mono">'+esc((auto.urls||[])[0]||CSV_URL)+'</span> (<a class="plink" href="/web/settings.html">Settings</a>) · falls back to the baked snapshot offline.';
+    n.innerHTML='⬇ Auto-approved download: <span class="mono">'+esc(auto.urls&&auto.urls.length?auto.urls.join(' · '):CSV_URL)+'</span> (<a class="plink" href="/web/settings.html">Settings</a>) · falls back to the baked snapshot offline.';
     if(!onOpen) run(); return; }
   const ap=document.getElementById('approve'); ap.style.display='block';
   document.getElementById('srcUrl').textContent='GET '+'(ATT&CK→CVE mapping)';
   document.getElementById('srcAssess').innerHTML='<span class="spin"></span> assessing source…';
   let o; try{ o=await API.post('source'); }catch(e){ o={ok:false}; }
-  if(o&&o.ok){ document.getElementById('srcUrl').textContent='GET '+o.url; document.getElementById('srcAssess').textContent=o.assessment+(o.llm_used?'':'  (set an API key on Settings for an AI assessment)'); }
-  else { document.getElementById('srcAssess').textContent='Official Center for Threat-Informed Defense attack_to_cve mapping. Approve to download.'; }
+  if(o&&o.ok){ document.getElementById('srcUrl').textContent='GET '+(o.urls||[o.url]).join(' · '); document.getElementById('srcAssess').textContent=o.assessment+(o.llm_used?'':'  (set an API key on Settings for an AI assessment)'); }
+  else { document.getElementById('srcAssess').textContent='Official Center for Threat-Informed Defense attack_to_cve list and KEV mapping. Approve to download.'; }
 }
 document.getElementById('run').onclick=()=>requestApprove(false);
 document.getElementById('approveBtn').onclick=()=>{APPROVED=true;document.getElementById('approve').style.display='none';run();};
