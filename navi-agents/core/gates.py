@@ -25,9 +25,15 @@ def flag(p, key) -> bool:
     return isinstance(p, dict) and p.get(key) is True
 
 
-def set_client(peer_addr=None, http=False):
-    """Bind the current request's peer for the duration of a dispatch. Returns a reset token."""
-    return _CLIENT.set({"http": bool(http), "peer": peer_addr})
+def set_client(peer_addr=None, http=False, user=None):
+    """Bind the current request's peer (and, in service mode, its account) for the duration of a
+    dispatch. Returns a reset token."""
+    return _CLIENT.set({"http": bool(http), "peer": peer_addr, "user": user})
+
+
+def current_user():
+    """The signed-in account of this request (core.service.identity), or None outside service mode."""
+    return (_CLIENT.get() or {}).get("user")
 
 
 def reset_client(tok):

@@ -12,6 +12,7 @@ from fastapi.staticfiles import StaticFiles
 
 from core import security
 security.harden_process()                 # umask 077 before anything creates a file
+security.require_builtin_server()         # service mode: python3 run.py only
 
 from core import launcher  # noqa: E402
 
@@ -150,7 +151,7 @@ async def act(agent_id: str, action: str, request: Request):
     tab = (request.headers.get("x-hounds-tab") or "").strip()[:64] or None
     token = _db.Cancel()
     task = asyncio.ensure_future(run_in_threadpool(
-        launcher.dispatch, agent_id, action, payload, peer=peer, http=True,
+        launcher.dispatch, agent_id, action, payload, peer=security.client_peer(peer, request.headers.get), http=True,
         budget_hint=hint, cancel=token, tab=tab))
     while not task.done():
         done, _ = await asyncio.wait({task}, timeout=0.25)

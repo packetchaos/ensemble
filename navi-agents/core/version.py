@@ -1,14 +1,14 @@
 """Single source of truth for The Hounds version.
 
-Scheme: ``1.<number of agents>.<build>``
-  * major  — 1 (stable line)
+Scheme: ``<major>.<number of agents>.<build>``
+  * major  — 3: the console runs as a workbench or a shared service with accounts
   * agents — count of registered, non-hidden agents (auto-derived from discovery)
   * build  — bumped by hand on every change from here on
 
 Bump ``BUILD`` each time we cut a change/release.
 """
-MAJOR = 2
-BUILD = 572
+MAJOR = 3
+BUILD = 577
 
 # Fallback used only if discovery can't run (keeps the string well-formed).
 _AGENTS_FALLBACK = 40

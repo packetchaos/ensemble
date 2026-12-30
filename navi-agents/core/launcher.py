@@ -39,7 +39,7 @@ _MUTATING = {"hx_cancel", "tag_cancel", "release_cancel",   # stop work: never c
              # alert (Alert Raven) state changes — new/edited/removed alerts + evaluations + test email
              "save", "toggle", "add_template", "evaluate", "send_test",
              # Settings — env + config-store changes must drop the cached `status`
-             "set_env", "config_mode", "sla_set", "reset_usage", "threat_refresh", "threat_upload", "threat_reset",
+             "set_env", "config_mode", "service_save", "account_save", "account_reset", "account_delete", "account_ssh", "sla_set", "reset_usage", "threat_refresh", "threat_upload", "threat_reset",
              # Command & Control — remote execution (gated + confirm) and run control
              "command", "upload", "push_file", "campaign", "abort", "run_checks", "cred_test",
              "path_check", "deploy", "rollback",
@@ -328,6 +328,103 @@ def remote_writes_allowed() -> bool:
     return (os.environ.get("HOUNDS_REMOTE_WRITES") or "").strip().lower() in ("1", "true", "yes", "on")
 
 
+# ── read-only callers: the MCP server and service-mode viewers ─────────────────────────────
+# actions that change the console's OWN state without touching Tenable (so they aren't listed as
+# writes): dashboards, saved SQL, page cache, release config, planned runs, cancels
+_LOCAL_STATE = re.compile(
+    r"^(board_(save|new|delete|default|import)|sql_(save|approve|delete)|pc_(put|patch|del)|"
+    r"release_.+|.*cancel|ack|plan_validate)$")
+_LOCAL_PAIRS = {("contract", "load"), ("scan_confirm", "plan")}
+
+
+def changes_state(agent_id, action) -> bool:
+    """By name: does this action change Tenable, a remote host, mail or the console itself?"""
+    if (action in _MUTATING or action in DESTRUCTIVE) and action != "load":
+        return True
+    if _WRITE_NAME.match(action) and action not in _READ_OK_NAMES:
+        return True
+    return bool(_LOCAL_STATE.match(action)) or (agent_id, action) in _LOCAL_PAIRS
+
+
+# the control-plane specialists are closed to viewers except for these reads…
+_VIEWER_CONTROL = {
+    "settings": {"status", "service_status", "account_me", "threat_status", "downloads", "sbom", "db_checks", "navi_poll",
+                 "navi_jobs", "asset_delta", "hx_status", "sla_get"},
+    "hub": {"tag_scopes", "roster", "config_status", "bg_status", "pc_get", "pc_list", "release_plan",
+            "release_status"},
+    # remote remediation is off in service mode: no plans, runs or command output for viewers
+    "c2": {"run", "load", "status", "hosts", "catalog", "targets", "glance"}}
+# …plus reads that aren't for viewers: other people's AI prompts, and the mail senders (gated by
+# confirm as well, but their names don't say so)
+_VIEWER_DENY = {("explore", "ai_log"), ("explore", "ai_log_get"), ("explore", "ai_log_export"),
+                ("email", "graph"), ("email", "dashboard"), ("email", "data"), ("email", "widget")}
+# …and these are reads whose names look like writes
+_VIEWER_READS = {("explore", "tag_jobs"), ("explore", "tag_job_output"), ("explore", "tag_export"),
+                 ("explore", "tag_series"), ("contract", "navi_poll"), ("contract", "navi_log"),
+                 ("contract", "release_get"), ("customapp", "ignore_list")}
+
+
+# service mode: what an operator may do in Settings on top of a viewer (the rest is the admin's)
+_OPERATOR_SETTINGS = {"navi_start", "account_ssh"}
+
+
+def role_refusal(user, agent_id, action, payload):
+    """Service mode: None when this account may run the action, else why not. No account → viewer."""
+    role = (user or {}).get("role") or "viewer"
+    if role == "admin":
+        return None
+    if role == "operator":
+        if agent_id == "settings" and action not in _VIEWER_CONTROL["settings"] | _OPERATOR_SETTINGS:
+            return {"ok": False, "remote_refused": True, "error": "only an admin can change settings and accounts"}, 403
+        return None
+    return viewer_refusal(agent_id, action, payload)
+
+
+# what the audit log keeps of a payload: small, telling values — never a secret, SQL or a body
+_AUDIT_KEYS = ("category", "value", "tag", "tag_key", "tag_value", "owner", "acr", "score", "mod", "kind", "name",
+               "role", "recipient", "to", "tables", "days", "scan_id", "run_id", "plan_id", "id", "mode", "cve", "plugin_id",
+               "route_id", "iid", "disabled")
+
+
+def audited(agent_id, action, payload) -> bool:
+    """Does this request go into the audit log? Everything that changes something, except previews
+    (confirm:false), page-cache saves and the account actions (they write their own line)."""
+    p = payload if isinstance(payload, dict) else {}
+    if agent_id == "hub" and action.startswith("pc_") or action.startswith("account_"):
+        return False
+    if any(p.get(k) for k in ("confirm", "armed", "force", "send")):
+        return True
+    if p.get("confirm") is False or (agent_id, action) in _VIEWER_READS or action in _VIEWER_CONTROL.get(agent_id, ()):
+        return False
+    return changes_state(agent_id, action)
+
+
+def _audit_detail(payload):
+    p = payload if isinstance(payload, dict) else {}
+    d = {k: redact.text(str(p[k]))[:120] for k in _AUDIT_KEYS if isinstance(p.get(k), (str, int, float, bool)) and p[k] != ""}
+    for k in ("uuids", "asset_uuids", "targets", "hosts", "ids"):
+        if isinstance(p.get(k), (list, tuple)):
+            d[k] = len(p[k])
+    for k in ("env", "settings"):
+        if isinstance(p.get(k), dict):
+            d[k] = ", ".join(sorted(str(x)[:40] for x in p[k]))[:300]      # which, not what
+    return d
+
+
+def viewer_refusal(agent_id, action, payload):
+    """Service mode, a viewer: None for a read, else why not."""
+    from . import service
+    p = payload if isinstance(payload, dict) else {}
+    if agent_id in _VIEWER_CONTROL:
+        ok = action in _VIEWER_CONTROL[agent_id]
+    else:
+        ok = (agent_id, action) in _VIEWER_READS or not (
+            changes_state(agent_id, action) or (agent_id, action) in _VIEWER_DENY)
+    if not ok or any(p.get(k) for k in ("confirm", "armed", "force", "send")):
+        return {"ok": False, "remote_refused": True, "read_only": True, "error": service.READ_ONLY}, 403
+    return None
+
+
 def is_destructive(agent_id, action, payload) -> bool:
     if agent_id in _REMOTE_OK_AGENTS:
         return False
@@ -543,7 +640,32 @@ _INFLIGHT_LOCK = threading.Lock()
 
 
 def dispatch(agent_id: str, action: str, payload: dict, peer=None, http=False, *,
-             budget_hint=None, cancel=None, tab=None):
+             budget_hint=None, cancel=None, tab=None, user=None):
+    """_dispatch_client plus, in service mode, one audit line for everything that changes something —
+    also when it was refused or failed. `user`: the signed-in account (core.service.identity)."""
+    out = err = None
+    try:
+        out = _dispatch_client(agent_id, action, payload, peer, http, budget_hint=budget_hint, cancel=cancel,
+                               tab=tab, user=user)
+        return out
+    except BaseException as e:
+        err = e
+        raise
+    finally:
+        from . import accounts, service
+        body, status = out if isinstance(out, tuple) and len(out) == 2 else (out, 200)
+        if http and user and service.enabled() and (
+                audited(agent_id, action, payload) or (action.startswith("account_") and status == 403)):
+            ok = err is None and status < 400 and not (isinstance(body, dict) and body.get("ok") is False)
+            d = _audit_detail(payload)
+            if not ok:
+                why = err if err is not None else isinstance(body, dict) and (body.get("error") or body.get("message"))
+                d["why"] = redact.text(str(why or "failed"))[:300]
+            accounts.audit("%s.%s" % (agent_id, action), user["username"], user["role"], user["ip"], ok, d)
+
+
+def _dispatch_client(agent_id: str, action: str, payload: dict, peer=None, http=False, *,
+                     budget_hint=None, cancel=None, tab=None, user=None):
     """Run an agent action. Every response is scrubbed of secrets (core.redact) —
     model/cloud keys never reach the browser, even inside a provider error.
     `peer` / `http`: the HTTP servers pass the TCP peer address so actions can tell a
@@ -554,15 +676,23 @@ def dispatch(agent_id: str, action: str, payload: dict, peer=None, http=False, *
     db.budget_scope(request_scope(...)) + db.cancel_scope(cancel); a query stopped by its
     budget / cancel / row cap answers 200 {ok:false, budget:true, message} (db.budget_payload)."""
     from . import gates, tagscope
-    tok = gates.set_client(peer, http=http)
+    from . import service
+    tok = gates.set_client(peer, http=http, user=user)
     try:
+        if http and service.enabled():
+            no = role_refusal(user, agent_id, action, payload)
+            if no is not None:
+                return no
+            if (user or {}).get("role") in (None, "viewer") and isinstance(payload, dict) and "approved" in payload:
+                # a live download isn't a viewer's call
+                payload = {k: v for k, v in payload.items() if k != "approved"}
         # a tag scope only reaches an action that declares it (manifest "tag_scope"),
         # so no action can silently ignore a filter the operator believes is applied
         _ts = tagscope.check(agent_id, action, payload)
         if _ts is not None:
             return _ts
         if http and is_destructive(agent_id, action, payload) and not gates.client_is_loopback() \
-                and not remote_writes_allowed():
+                and not remote_writes_allowed() and not service.enabled():      # there, the role decided
             return {"ok": False, "remote_refused": True,
                     "error": "this action changes Tenable, sends mail, runs commands or launches scans — it only "
                              "runs from a browser on the console's own machine (start the server with "

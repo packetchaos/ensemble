@@ -9,6 +9,8 @@ Four jobs:
   • token usage      — Anthropic input/output tokens since server start (via core.llm).
   • threat_*         — the KEV catalog and KEV-to-ATT&CK mapping in use: status, refresh, upload, reset
                        (core.threatdata).
+  • service_*        — Workbench / Service: how the console runs (core.service).
+  • account_*        — service mode's accounts, SSH identities and audit log (core.accounts).
   • downloads        — Auto-approve downloads switch + the registered external sources
                        (core.downloads); cheap, read by every page that downloads.
 """
@@ -16,9 +18,11 @@ from core.errors import swallowed as _swallowed  # no silent excepts
 import json
 import os
 import re
+import sqlite3
+import time
 import urllib.parse
 
-from core import cli_jobs, config_store, crown, slaclock, db, downloads, gates, threatdata, hx_optimize, llm, navi_cli, security, tagname
+from core import accounts, cli_jobs, config_store, crown, slaclock, db, downloads, gates, threatdata, hx_optimize, llm, navi_cli, security, service, tagname
 
 # Environment variables surfaced on the page. secret=True → value is masked and never
 # echoed back; an empty submit for a secret means "leave unchanged" (don't wipe it).
@@ -297,6 +301,9 @@ def set_env(p):
                     continue
                 if not ok_confirm:
                     refused[k] = f"{k} needs an explicit confirmation (confirm: true) to change."
+                    continue
+                if k == "NAVI_REMOTE_CODE_EXECUTION" and service.enabled():
+                    refused[k] = "Remote execution is off in service mode."
                     continue
                 if k == "NAVI_DB_PATH" and v:
                     good, why = _sqlite_ok(v)
@@ -612,7 +619,205 @@ def sbom(p):
             "components": len(cdx["components"]), "services": len(cdx["services"])}, 200
 
 
-ACTIONS = {"threat_status": threat_status, "threat_refresh": threat_refresh, "threat_upload": threat_upload,
+def _service(extra=None):
+    can = gates.client_is_loopback()             # an admin on this machine, or a workbench's local browser
+    return dict({"ok": True, "service": service.status(), "can_change": can}, **(extra or {})), 200
+
+
+def service_status(p):
+    """How the console runs now, and what the next start will use (read)."""
+    return _service()
+
+
+def service_save(p):
+    """Save Workbench / Service for the NEXT start. A service that wouldn't start isn't saved."""
+    if not gates.client_is_loopback():
+        return {"ok": False, "error": "How the console runs can only be changed from this machine (a loopback browser)."}, 403
+    if not gates.confirmed(p):
+        return {"ok": False, "needs_confirm": True, "error": "Changing how the console runs needs confirm: true."}, 400
+    if config_store.disabled():
+        return {"ok": False, "error": "HOUNDS_CONFIG=off: set HOUNDS_MODE and its settings in the environment."}, 400
+    got = p.get("settings")
+    if not isinstance(got, dict):
+        return {"ok": False, "error": "settings must be an object"}, 400
+    vals = {k: str(got.get(k) or "").strip() for k in service.FIELDS}
+    if any(ord(c) < 32 for v in vals.values() for c in v):
+        return {"ok": False, "error": "settings can't hold control characters"}, 400
+    if vals["HOUNDS_MODE"] not in service.MODES:
+        return {"ok": False, "error": "mode must be workbench or service"}, 400
+    errors, warnings = service.preflight(vals)
+    if errors:
+        return {"ok": False, "error": " ".join(errors)}, 400
+    first = None
+    try:
+        if vals["HOUNDS_MODE"] == "service":
+            service.ensure_cert(vals)
+        service.save_settings(vals)
+        if vals["HOUNDS_MODE"] == "service":
+            first = accounts.ensure_admin()
+    except (OSError, ValueError, sqlite3.Error) as e:
+        return {"ok": False, "error": str(e)}, 500
+    if first:
+        _audit("account.create", {"account": first[0], "role": "admin"})
+    return _service({"warnings": warnings, "new_account": first and {"username": first[0], "password": first[1]}})
+
+
+# ---- accounts (core/accounts.py) ---------------------------------------------------------------
+def _me():
+    return gates.current_user()
+
+
+def _manager():
+    """Accounts are managed by admins; before the first service start, by the workbench's local user."""
+    return (_me() or {}).get("role") == "admin" if service.enabled() else gates.client_is_loopback()
+
+
+def _audit(event, detail, ok=True):
+    u = _me() or {"username": "workbench", "role": "", "ip": "local"}
+    accounts.audit(event, u["username"], u["role"], u["ip"], ok, detail)
+
+
+def _accounts(fn):
+    """Wrap an account action: errors become answers."""
+    def run(p):
+        try:
+            return fn(p if isinstance(p, dict) else {})
+        except accounts.AccountError as e:
+            return {"ok": False, "error": str(e)}, 400
+        except (sqlite3.Error, OSError) as e:
+            return {"ok": False, "error": "accounts database: %s" % e}, 500
+    run.__name__, run.__doc__ = fn.__name__, fn.__doc__
+    return run
+
+
+_ADMINS = ({"ok": False, "error": "only an admin can manage accounts"}, 403)
+
+
+def _uid(p):
+    try:
+        return int(p.get("id"))
+    except (TypeError, ValueError):
+        raise accounts.AccountError("No such account.") from None
+
+
+@_accounts
+def account_me(p):
+    """The signed-in account, and which parts of its SSH identity are stored (never the values)."""
+    u = _me()
+    return {"ok": True, "service": service.enabled(), "manager": _manager(), "crypto": accounts.crypto_ready(),
+            "crypto_help": accounts.NO_CRYPTO,
+            "me": u and {k: u[k] for k in ("id", "username", "display_name", "role", "local")},
+            "ssh": accounts.ssh_status(u["id"]) if u else None}, 200
+
+
+@_accounts
+def account_list(p):
+    """Every account (admin)."""
+    if not _manager():
+        return _ADMINS
+    return {"ok": True, "users": accounts.listing(), "roles": list(accounts.ROLES)}, 200
+
+
+@_accounts
+def account_save(p):
+    """Create ({username, role, display_name}) or change ({id, role?, disabled?, display_name?}) an account (admin)."""
+    if not _manager():
+        return _ADMINS
+    if p.get("id") in (None, ""):
+        name = str(p.get("username") or "").strip().lower()
+        pw = accounts.create(name, p.get("role"), (_me() or {}).get("username") or "workbench", p.get("display_name"))
+        _audit("account.create", {"account": name, "role": p.get("role")})
+        return {"ok": True, "username": name, "password": pw}, 200
+    uid = _uid(p)
+    if (_me() or {}).get("id") == uid and (p.get("role") not in (None, _me()["role"]) or p.get("disabled")):
+        raise accounts.AccountError("You can't change your own role or disable your own account.")
+    dis = p.get("disabled")
+    name = accounts.update(uid, role=p.get("role"), disabled=None if dis is None else dis is True,
+                           display_name=p.get("display_name"))
+    _audit("account.change", {k: p[k] for k in ("role", "disabled", "display_name") if p.get(k) is not None} | {"account": name})
+    return {"ok": True, "username": name}, 200
+
+
+@_accounts
+def account_reset(p):
+    """A new temporary password for someone (admin). Their sessions end."""
+    if not _manager():
+        return _ADMINS
+    if not gates.confirmed(p):
+        return {"ok": False, "needs_confirm": True, "error": "confirm: true required"}, 400
+    u = accounts.by_id(_uid(p))
+    if not u:
+        raise accounts.AccountError("No such account.")
+    if (_me() or {}).get("id") == u["id"]:
+        raise accounts.AccountError("Change your own password under My account.")
+    pw = accounts.reset_password(u["id"])
+    _audit("account.reset", {"account": u["username"]})
+    return {"ok": True, "username": u["username"], "password": pw}, 200
+
+
+@_accounts
+def account_delete(p):
+    """Delete an account and its SSH identity (admin). The audit log keeps the name."""
+    if not _manager():
+        return _ADMINS
+    if not gates.confirmed(p):
+        return {"ok": False, "needs_confirm": True, "error": "confirm: true required"}, 400
+    if (_me() or {}).get("id") == _uid(p):
+        raise accounts.AccountError("You can't delete your own account.")
+    name = accounts.delete(_uid(p))
+    _audit("account.delete", {"account": name})
+    return {"ok": True, "username": name}, 200
+
+
+@_accounts
+def account_ssh(p):
+    """Your OWN SSH identity: {username?, password?, private_key?, passphrase?, clear?: [...]}. An admin
+    may only remove someone else's ({id, remove: true}): setting it would let them act as that person."""
+    u = _me()
+    if p.get("remove") is True:
+        uid = _uid(p) if p.get("id") else (u or {}).get("id")
+        if uid is None or (uid != (u or {}).get("id") and not _manager()):
+            return _ADMINS
+        who = accounts.by_id(uid)
+        if not who:
+            raise accounts.AccountError("No such account.")
+        accounts.clear_ssh(uid)
+        _audit("ssh.remove", {"account": who["username"]})
+        return {"ok": True, "ssh": accounts.ssh_status(uid)}, 200
+    if not u:
+        raise accounts.AccountError("SSH credentials belong to an account: sign in to the service first.")
+    clear = [f for f in accounts.SSH_SECRETS if f in (p.get("clear") if isinstance(p.get("clear"), list) else [])]
+    given = {f: p.get(f) for f in accounts.SSH_SECRETS if p.get(f)}
+    accounts.set_ssh(u["id"], username=p.get("username"), secrets_=given, clear=clear)
+    _audit("ssh.change", {"set": sorted(given), "removed": clear, "ssh_username": str(p.get("username") or "")[:64]})
+    return {"ok": True, "ssh": accounts.ssh_status(u["id"])}, 200
+
+
+@_accounts
+def account_audit(p):
+    """The audit log, newest first (admin). {q?, csv?: true} — the CSV has every matching row."""
+    if not _manager():
+        return _ADMINS
+    if p.get("csv") is True:
+        import csv
+        import io
+        _n, rows = accounts.audit_rows(p.get("q"), limit=None)
+        buf = io.StringIO()
+        w = csv.writer(buf)
+        w.writerow(["when_utc", "username", "role", "address", "event", "ok", "detail"])
+        for r in rows:
+            w.writerow([time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(r["at"]))]
+                       + [("'" + str(v)) if str(v)[:1] in "=+-@\t\r" and str(v) else v       # not a formula in Excel
+                          for v in (r["username"], r["role"], r["ip"], r["event"], r["ok"], r["detail"])])
+        return {"ok": True, "inline": True, "csv": buf.getvalue(), "rows": len(rows), "filename": "ensemble-audit.csv"}, 200
+    n, rows = accounts.audit_rows(p.get("q"))
+    return {"ok": True, "total": n, "rows": rows}, 200
+
+
+ACTIONS = {"service_status": service_status, "service_save": service_save, "account_me": account_me,
+           "account_list": account_list, "account_save": account_save, "account_reset": account_reset,
+           "account_delete": account_delete, "account_ssh": account_ssh, "account_audit": account_audit,
+           "threat_status": threat_status, "threat_refresh": threat_refresh, "threat_upload": threat_upload,
            "threat_reset": threat_reset, "status": status, "downloads": downloads_status, "sbom": sbom, "set_env": set_env, "config_mode": config_mode, "db_checks": db_checks,
            "navi_start": navi_start, "navi_poll": navi_poll, "navi_jobs": navi_jobs,
            "navi_rebuild": navi_rebuild, "asset_delta": asset_delta,

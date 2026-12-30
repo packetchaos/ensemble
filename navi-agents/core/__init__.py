@@ -6,5 +6,7 @@ __version__ = "1.0.0"
 try:
     from . import config_store as _config_store
     _config_store.bootstrap()
+    from . import service as _service   # Workbench / Service: the saved mode (hounds.service.json)
+    _service.bootstrap()
 except Exception as _e:  # never block startup on a bad config file
     print("specialists config store:", _e)

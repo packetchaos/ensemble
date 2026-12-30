@@ -1,16 +1,16 @@
 {
   "bomFormat": "CycloneDX",
   "specVersion": "1.6",
-  "serialNumber": "urn:uuid:9e89090e-ec10-5283-8d5c-8a1045f20dff",
+  "serialNumber": "urn:uuid:4956caf3-fd05-586a-80fd-f1b3d542f603",
   "version": 1,
   "metadata": {
-    "timestamp": "2026-12-29T15:43:50Z",
+    "timestamp": "2026-12-30T02:22:32Z",
     "tools": {
       "components": [
         {
           "type": "application",
           "name": "tools/sbom.py",
-          "version": "2.47.572"
+          "version": "3.47.577"
         }
       ]
     },
@@ -18,7 +18,7 @@
       "type": "application",
       "bom-ref": "navi-ensemble",
       "name": "navi Ensemble",
-      "version": "2.47.572",
+      "version": "3.47.577",
       "description": "Local web console of exposure-management specialists over navi.db (Tenable VM / Tenable One)",
       "supplier": {
         "name": "Casey Reid (packetchaos)"
@@ -30,7 +30,7 @@
           }
         }
       ],
-      "purl": "pkg:github/packetchaos/ensemble@2.47.572",
+      "purl": "pkg:github/packetchaos/ensemble@3.47.577",
       "externalReferences": [
         {
           "type": "vcs",
@@ -544,6 +544,32 @@
         {
           "name": "ensemble:declared-in",
           "value": "pulled in by flask"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pypi:cryptography",
+      "name": "cryptography",
+      "scope": "optional",
+      "purl": "pkg:pypi/cryptography",
+      "description": "Service mode: encrypts each user's stored SSH password / key (core/accounts.py)",
+      "licenses": [
+        {
+          "license": {
+            "id": "Apache-2.0 OR BSD-3-Clause",
+            "acknowledgement": "declared"
+          }
+        }
+      ],
+      "properties": [
+        {
+          "name": "ensemble:requires",
+          "value": ">=42"
+        },
+        {
+          "name": "ensemble:declared-in",
+          "value": "imported when present (not in requirements)"
         }
       ]
     },
@@ -1182,6 +1208,7 @@
         "pypi:starlette",
         "pypi:flask",
         "pypi:werkzeug",
+        "pypi:cryptography",
         "pypi:boto3",
         "pypi:certifi",
         "pypi:fastmcp",

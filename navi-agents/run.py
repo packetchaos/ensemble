@@ -4,6 +4,7 @@
     python3 run.py            # the built-in zero-dependency server (the reference server)
     python3 run.py fastapi    # FastAPI (auto-installs it if missing) — alternative
     python3 run.py flask      # Flask  (auto-installs it if missing) — alternative
+    python3 run.py users      # service mode: list accounts; users reset NAME = new temporary password
 
 Build 529: the stdlib server is the default whatever is installed. It is the reference
 implementation (client-disconnect cancellation, chunked-body refusal, port walking); FastAPI and
@@ -55,6 +56,10 @@ def load_dotenv():
 
 
 load_dotenv()
+if sys.argv[1:2] == ["users"]:                 # service mode: accounts from a terminal
+    from core import accounts, security
+    security.harden_process()
+    sys.exit(accounts.cli(sys.argv[2:]))
 _defaulted = [k for k in ("NAVI_DB_PATH", "NAVI_ALLOW_WRITES") if k not in os.environ]
 os.environ.setdefault("NAVI_DB_PATH", os.path.join(HERE, "sample_navi.db"))
 os.environ.setdefault("NAVI_ALLOW_WRITES", "0")

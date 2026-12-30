@@ -10,6 +10,7 @@ from flask import Flask, abort, jsonify, make_response, redirect, request, send_
 
 from core import security
 security.harden_process()                 # umask 077 before anything creates a file
+security.require_builtin_server()         # service mode: python3 run.py only
 
 from core import launcher  # noqa: E402
 
@@ -112,7 +113,8 @@ def act(agent_id, action):
     # stdlib or FastAPI server for that; the budgets still bound every read.
     hint = (request.headers.get("X-Hounds-Budget") or "").strip().lower() or None
     tab = (request.headers.get("X-Hounds-Tab") or "").strip()[:64] or None
-    resp, status = _resp(launcher.dispatch(agent_id, action, payload, peer=request.remote_addr,
+    resp, status = _resp(launcher.dispatch(agent_id, action, payload,
+                                          peer=security.client_peer(request.remote_addr, request.headers.get),
                                            http=True, budget_hint=hint, tab=tab))
     try:
         launcher.note_response(agent_id, action, resp.calculate_content_length() or 0)  # > 2 MB → logged

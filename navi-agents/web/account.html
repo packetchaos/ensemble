@@ -1,0 +1,155 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1"/>
+<title>Accounts — navi Ensemble</title>
+<link rel="stylesheet" href="/static/console.css"/>
+<style>
+[hidden]{display:none!important}
+.g{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(280px,100%),1fr));gap:12px 14px;margin-top:12px}
+.g label,.lbl{display:block;font-size:12px;font-weight:600;color:var(--ink-2);margin-bottom:4px}
+.fld{width:100%;box-sizing:border-box}
+textarea.fld{font-family:var(--mono);font-size:11.5px;min-height:96px;resize:vertical}
+.help{font-size:12px;color:var(--mut);margin:4px 0 0}
+.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-top:12px}
+.once{border-left:3px solid var(--accent);background:var(--panel-2);border-radius:8px;padding:10px 12px;margin-top:12px;font-size:13px}
+.once code{font-size:15px;user-select:all}
+.scroll{overflow-x:auto;margin-top:12px}
+table{width:100%;border-collapse:collapse;font-size:13px;table-layout:auto}
+th,td{text-align:left;padding:8px;border-bottom:1px solid var(--line);vertical-align:middle}
+td.acts{text-align:right}td.acts .btn{margin:2px 0}
+td select.fld{min-width:108px}
+.wide td:nth-child(5){min-width:92px}
+.dim{color:var(--mut);font-size:12px}
+.bad{color:var(--crit)}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header class="top">
+    <div class="logo"><span class="hcrest brand" role="img" aria-label="navi Ensemble"></span></div>
+    <h1>Accounts <small id="who"></small></h1>
+    <div class="meta"><button class="btn ghost sm" id="out" hidden>Sign out</button></div>
+  </header>
+  <div id="flash" class="flash" role="status" style="margin-top:12px"></div>
+
+  <section class="card" id="noSvc" hidden>
+    <h2 style="margin:0">This console runs as a workbench</h2>
+    <p class="sub" style="margin:4px 0 0">Nobody signs in to a workbench. Accounts made here are used once it runs as a service: <a href="/web/settings.html#secServer">Settings → Where the console runs</a>.</p>
+  </section>
+
+  <section class="card" id="secPw" hidden>
+    <h2 style="margin:0">Password</h2>
+    <form id="pwF"><div class="g">
+      <div><label for="pwC">Current password</label><input class="fld" id="pwC" type="password" autocomplete="current-password" required></div>
+      <div><label for="pwN">New password</label><input class="fld" id="pwN" type="password" autocomplete="new-password" minlength="12" maxlength="256" required><p class="help">At least 12 characters.</p></div>
+      <div><label for="pwR">New password again</label><input class="fld" id="pwR" type="password" autocomplete="new-password" required></div>
+    </div><div class="row"><button class="btn">Change password</button><span class="dim">Signs you out everywhere else.</span></div></form>
+  </section>
+
+  <section class="card" id="secSsh" hidden>
+    <h2 style="margin:0">SSH identity</h2>
+    <p class="sub" style="margin:4px 0 0">For Remote Remediation, later: nothing uses it yet. The password, key and passphrase are stored encrypted and can't be shown again, not even to an admin.</p>
+    <p class="sub bad" id="noCrypto" hidden></p>
+    <form id="sshF" autocomplete="off"><div class="g">
+      <div><label for="sshU">SSH username</label><input class="fld" id="sshU" autocapitalize="none" spellcheck="false" autocomplete="off"></div>
+      <div><label for="sshP">SSH password</label><input class="fld" id="sshP" type="password" autocomplete="new-password"><p class="help" data-has="password"></p></div>
+      <div><label for="sshPh">Key passphrase</label><input class="fld" id="sshPh" type="password" autocomplete="new-password"><p class="help" data-has="passphrase"></p></div>
+      <div style="grid-column:1/-1"><label for="sshK">Private key</label><textarea class="fld" id="sshK" spellcheck="false" autocomplete="off" placeholder="-----BEGIN OPENSSH PRIVATE KEY-----"></textarea><p class="help" data-has="private_key"></p></div>
+    </div><div class="row"><button class="btn">Save SSH identity</button><button class="btn ghost" type="button" id="sshX">Remove it</button></div></form>
+  </section>
+
+  <section class="card" id="secUsers" hidden>
+    <h2 style="margin:0">People</h2>
+    <p class="sub" style="margin:4px 0 0"><b>Viewer</b> reads. <b>Operator</b> also tags, scans, sends mail and syncs, within the write gates. <b>Admin</b> also manages accounts and settings.</p>
+    <form id="addF"><div class="g">
+      <div><label for="addU">Username</label><input class="fld" id="addU" autocapitalize="none" spellcheck="false" autocomplete="off" required></div>
+      <div><label for="addD">Name (optional)</label><input class="fld" id="addD" autocomplete="off"></div>
+      <div><label for="addR">Role</label><select class="fld" id="addR"><option value="viewer">Viewer</option><option value="operator">Operator</option><option value="admin">Admin</option></select></div>
+    </div><div class="row"><button class="btn">Add account</button></div></form>
+    <div id="once" class="once" hidden></div>
+    <div class="scroll"><table class="nocsv norsz wide"><thead><tr><th>Account</th><th>Role</th><th>Status</th><th>Last sign-in</th><th>SSH</th><th></th></tr></thead><tbody id="ub"></tbody></table></div>
+  </section>
+
+  <section class="card" id="secAudit" hidden>
+    <h2 style="margin:0">Audit log</h2>
+    <p class="sub" style="margin:4px 0 0">Who signed in, and who changed what. Reads and previews aren't recorded.</p>
+    <div class="row"><input class="fld" id="aq" style="max-width:320px" placeholder="Filter by person, action or detail" aria-label="Filter the audit log">
+      <button class="btn ghost sm" id="aCsv">⬇ Export CSV</button><span class="dim" id="aN"></span></div>
+    <div class="scroll"><table class="nocsv norsz"><thead><tr><th>When</th><th>Who</th><th>From</th><th>What</th><th>Result</th><th>Detail</th></tr></thead><tbody id="ab"></tbody></table></div>
+    <div class="row"><button class="btn ghost sm" id="aP">‹ Newer</button><span class="dim" id="aPg"></span><button class="btn ghost sm" id="aX">Older ›</button></div>
+  </section>
+</div>
+<script src="/static/brand.js"></script>
+<script src="/static/console.js"></script>
+<script>
+const $=id=>document.getElementById(id);
+const post=async(a,b)=>{ try{ return await jpost(a[0]==='/'?a:'/api/settings/'+a,b||{}); }catch(e){ return {ok:false,error:'The console did not answer.'}; } };
+const say=(o,good)=>{ const ok=o&&o.ok; flash('flash',(ok?'✓ '+esc(good):'✗ '+esc((o&&o.error)||'That did not work.')),ok?'ok':'crit'); if(!ok) $('flash').scrollIntoView({block:'nearest'}); return ok; };
+const when=t=>t?new Date(t*1000).toLocaleString():'never';
+let ME=null, AUD=[], PG=0;
+function showSsh(s){ if(!s) return; $('sshU').value=s.username||''; ['sshP','sshPh','sshK'].forEach(i=>{ $(i).value=''; });
+  document.querySelectorAll('[data-has]').forEach(e=>{ e.textContent=s[e.dataset.has]?'Stored. Leave blank to keep it.':'Not set.'; });
+  $('sshX').hidden=!s.updated_at; }
+async function loadMe(){
+  const o=await post('account_me'); if(!o.ok){ say(o); return; }
+  ME=o; const u=o.me;
+  $('who').textContent=u?(u.username+' · '+u.role).toUpperCase():'';
+  $('noSvc').hidden=o.service; $('out').hidden=$('secPw').hidden=!u;
+  $('secSsh').hidden=!(u&&u.role!=='viewer'); showSsh(o.ssh);
+  $('noCrypto').hidden=o.crypto; $('noCrypto').textContent=o.crypto?'':o.crypto_help;
+  ['sshP','sshPh','sshK'].forEach(i=>{ $(i).disabled=!o.crypto; });
+  $('secUsers').hidden=$('secAudit').hidden=!o.manager;
+  if(o.manager){ loadUsers(); loadAudit(); }
+}
+$('out').onclick=async()=>{ await post('/auth/logout'); location.href='/'; };
+$('pwF').onsubmit=async ev=>{ ev.preventDefault();
+  if($('pwN').value!==$('pwR').value){ say({ok:false,error:'The two new passwords are different.'}); return; }
+  const o=await post('/auth/password',{current:$('pwC').value,new:$('pwN').value}); if(say(o,'Password changed.')) $('pwF').reset(); };
+$('sshF').onsubmit=async ev=>{ ev.preventDefault();
+  const o=await post('account_ssh',{username:$('sshU').value,password:$('sshP').value,passphrase:$('sshPh').value,private_key:$('sshK').value});
+  if(say(o,'SSH identity saved.')) showSsh(o.ssh); };
+$('sshX').onclick=async()=>{ if(!confirm('Remove your SSH username, password and key from this console?')) return;
+  const o=await post('account_ssh',{remove:true}); if(say(o,'SSH identity removed.')) showSsh(o.ssh); };
+function once(o){ $('once').hidden=false;
+  $('once').innerHTML='Temporary password for <b>'+esc(o.username)+'</b>, shown only this once:<br><code>'+esc(o.password)+'</code><br>Send it to them privately. They choose their own when they sign in.'; }
+$('addF').onsubmit=async ev=>{ ev.preventDefault();
+  const o=await post('account_save',{username:$('addU').value,display_name:$('addD').value,role:$('addR').value});
+  if(say(o,'Account '+(o.username||'')+' added.')){ once(o); $('addF').reset(); loadUsers(); loadAudit(); } };
+async function loadUsers(){
+  const o=await post('account_list'); if(!o.ok){ say(o); return; }
+  const mine=ME.me&&ME.me.id;
+  $('ub').innerHTML=o.users.map(u=>{ const self=u.id===mine, n=esc(u.username);
+    return '<tr data-id="'+u.id+'" data-n="'+n+'"><td><b>'+n+'</b>'+(self?' <span class="dim">you</span>':'')+(u.display_name?'<div class="dim">'+esc(u.display_name)+'</div>':'')+'</td>'
+      +'<td><select class="fld" data-role aria-label="Role of '+n+'"'+(self?' disabled':'')+'>'+o.roles.map(r=>'<option value="'+r+'"'+(r===u.role?' selected':'')+'>'+r[0].toUpperCase()+r.slice(1)+'</option>').join('')+'</select></td>'
+      +'<td>'+(u.disabled?'<span class="bad">Disabled</span>':u.must_change?'Temporary password':'Active')+'</td>'
+      +'<td class="dim">'+esc(when(u.last_login_at))+(u.last_login_ip?'<br>'+esc(u.last_login_ip):'')+'</td>'
+      +'<td>'+(u.has_ssh?'Stored'+(self?'':' <button class="btn ghost sm" data-a="ssh">Remove</button>'):'<span class="dim">—</span>')+'</td>'
+      +'<td class="acts">'+(self?'':'<button class="btn ghost sm" data-a="reset">Reset password</button> <button class="btn ghost sm" data-a="'+(u.disabled?'on':'off')+'">'+(u.disabled?'Enable':'Disable')+'</button> <button class="btn ghost sm" data-a="del">Delete</button>')+'</td></tr>'; }).join('')
+    ||'<tr><td colspan="6" class="dim">No accounts yet. The first service start makes one named admin.</td></tr>'; }
+$('ub').onchange=async ev=>{ const s=ev.target.closest('[data-role]'); if(!s) return; const tr=s.closest('tr');
+  const o=await post('account_save',{id:+tr.dataset.id,role:s.value}); say(o,tr.dataset.n+' is now '+s.value+'.'); loadUsers(); loadAudit(); };
+$('ub').onclick=async ev=>{ const b=ev.target.closest('[data-a]'); if(!b) return; const tr=b.closest('tr'), id=+tr.dataset.id, n=tr.dataset.n, a=b.dataset.a; let o;
+  if(a==='reset'){ if(!confirm('Reset the password of '+n+'? They are signed out and get a temporary password.')) return;
+    o=await post('account_reset',{id,confirm:true}); if(say(o,'Password of '+n+' reset.')) once(o); }
+  else if(a==='del'){ if(!confirm('Delete the account '+n+' and its SSH identity? This can\'t be undone. The audit log keeps the name.')) return;
+    say(await post('account_delete',{id,confirm:true}),n+' deleted.'); }
+  else if(a==='ssh'){ if(!confirm('Remove the stored SSH identity of '+n+'?')) return; say(await post('account_ssh',{id,remove:true}),'SSH identity of '+n+' removed.'); }
+  else { if(a==='off'&&!confirm('Disable '+n+'? They are signed out and can\'t sign in.')) return;
+    say(await post('account_save',{id,disabled:a==='off'}),n+(a==='off'?' disabled.':' enabled.')); }
+  loadUsers(); loadAudit(); };
+function drawAudit(){ const pages=Math.max(1,Math.ceil(AUD.length/20)); PG=Math.min(Math.max(0,PG),pages-1);
+  $('ab').innerHTML=AUD.slice(PG*20,PG*20+20).map(r=>'<tr><td class="dim" style="white-space:nowrap">'+esc(when(r.at))+'</td><td>'+esc(r.username)+(r.role?' <span class="dim">'+esc(r.role)+'</span>':'')+'</td><td class="dim">'+esc(r.ip)
+    +'</td><td class="mono" style="font-size:12px">'+esc(r.event)+'</td><td>'+(r.ok?'Done':'<span class="bad">Refused or failed</span>')+'</td><td class="mono" style="font-size:11.5px;word-break:break-word">'+esc(r.detail)+'</td></tr>').join('')
+    ||'<tr><td colspan="6" class="dim">Nothing recorded'+($('aq').value?' for this filter':' yet')+'.</td></tr>';
+  $('aPg').textContent='Page '+(PG+1)+' of '+pages; $('aP').disabled=!PG; $('aX').disabled=PG>=pages-1; }
+async function loadAudit(){ const o=await post('account_audit',{q:$('aq').value}); if(!o.ok) return; AUD=o.rows; PG=0; drawAudit();
+  $('aN').textContent=o.total>AUD.length?'Newest '+AUD.length+' of '+o.total.toLocaleString()+'. The CSV has all of them.':''; }
+$('aP').onclick=()=>{ PG--; drawAudit(); }; $('aX').onclick=()=>{ PG++; drawAudit(); };
+let AT=null; $('aq').oninput=()=>{ clearTimeout(AT); AT=setTimeout(loadAudit,300); };
+$('aCsv').onclick=()=>hExport(()=>post('account_audit',{q:$('aq').value,csv:true}),'ensemble-audit');
+loadMe();
+</script>
+</body>
+</html>

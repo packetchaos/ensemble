@@ -14,7 +14,7 @@ import shutil
 import subprocess
 import time
 
-from . import tagname
+from . import service, tagname
 
 NAVI_BIN = os.environ.get("NAVI_BIN", "navi")
 
@@ -997,14 +997,20 @@ def sla_calculate() -> dict:
         return {"ok": False, "error": str(e)}
 
 
+_UUID_VIEW = re.compile(r"^(-software|-patches|-details|-cves|(-p|-plugin|--plugin) \d{1,9})?$")
+
+
 def explore_uuid(target: str, view: str = "") -> dict:
     """Read `navi explore uuid <IP_or_UUID> [view]` — the per-asset deep-dive views
     (base dossier, plus flag views like -software / -patches / --plugin <id>). Live
-    Tenable read; no write gate. `view` is passed through verbatim (e.g. '-software'
-    or '--plugin 19506'); empty = the base asset lookup."""
+    Tenable read; no write gate. `view` is one of the page's views ('-software', '--plugin 19506' …),
+    never free-form flags: it comes from the browser. Empty = the base asset lookup."""
     t = (target or "").strip()
     if not t:
         return {"ok": False, "stdout": "", "message": "target required"}
+    view = " ".join(str(view or "").split())
+    if not re.match(r"^[0-9A-Za-z][0-9A-Za-z._:-]{0,252}$", t) or not _UUID_VIEW.match(view):
+        return {"ok": False, "stdout": "", "message": "give an asset UUID, IP or hostname, and one of the listed views"}
     if not navi_available():
         return {"ok": False, "stdout": "",
                 "message": f"navi binary '{NAVI_BIN}' not found on PATH"}
@@ -1180,7 +1186,7 @@ def rce_enabled() -> bool:
     separately opted-in via NAVI_REMOTE_CODE_EXECUTION / NAVI_MCP_ALLOW_REMOTE_CODE_EXECUTION
     (any truthy value) or an ALLOW_REMOTE_EXEC file in the repo root. Enabling writes alone
     does NOT enable push — it is the single highest-risk capability in the pack."""
-    if not allow_writes():
+    if not allow_writes() or service.enabled():      # a shared service never runs remote commands
         return False
     return (_truthy(os.environ.get("NAVI_REMOTE_CODE_EXECUTION"))
             or _truthy(os.environ.get("NAVI_MCP_ALLOW_REMOTE_CODE_EXECUTION"))
@@ -1190,6 +1196,8 @@ def rce_enabled() -> bool:
 
 def rce_gate_reason() -> str:
     """Precise reason a push can't run right now — '' means it can."""
+    if service.enabled():
+        return "remote execution is off in service mode — run the console as a workbench to use it"
     if not allow_writes():
         return ("writes disabled on server — remote execution needs writes first: set "
                 "NAVI_ALLOW_WRITES=1 (or `touch ALLOW_WRITES`) and restart")

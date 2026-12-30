@@ -848,11 +848,17 @@ async function jget(u){ const r = await fetch(u); return r.json(); }
 function crownAcr(){ let v=window.__CROWN_ACR; if(v==null){ try{ v=parseInt(localStorage.getItem('crownAcr'),10); }catch(e){} }
   return (v>=1&&v<=10)?v:8; }
 function crownTxt(n){ return 'ACR ≥ '+((n>=1&&n<=10)?n:crownAcr()); }
-(function(){ try{ fetch('/api/health').then(r=>r.json()).then(h=>{ const c=h&&h.crown&&h.crown.acr_min;
+(function(){ try{ fetch('/api/health').then(r=>r.json()).then(h=>{ const c=h&&h.crown&&h.crown.acr_min; hAccount(h&&h.user);
   if(h && Array.isArray(h.write_actions) && h.write_actions.length){ window.__H_WRITES=new Set(h.write_actions);
     try{ localStorage.setItem('hWriteActions', JSON.stringify(h.write_actions)); }catch(e){} }
   if(c>=1&&c<=10){ window.__CROWN_ACR=c; try{ localStorage.setItem('crownAcr',String(c)); }catch(e){}
     document.querySelectorAll('[data-crown-txt]').forEach(el=>{ el.textContent=crownTxt(c); }); } }).catch(()=>{}); }catch(e){} })();
+/* service mode: who is signed in, beside the Settings gear → /web/account.html */
+function hAccount(u){ if(!u||!u.username) return;
+  const put=()=>{ const hdr=document.getElementById('app-header')||document.querySelector('header.top'); if(!hdr||document.getElementById('hAcct')) return;
+    const a=document.createElement('a'); a.id='hAcct'; a.className='chip'; a.href='/web/account.html'; a.title='Your account'; a.style.textDecoration='none';
+    a.textContent='👤 '+u.username+' · '+u.role; const g=document.getElementById('hGear'); hdr.insertBefore(a, g&&g.parentNode===hdr?g:null); };
+  if(document.readyState!=='loading') put(); else document.addEventListener('DOMContentLoaded',put); }
 async function jpost(u, b){
   // build 489: a tag-scoped page (mountTagScope) adds {tag_scope:{key,value}} to every POST to
   // its OWN specialist; the launcher refuses it on an action that doesn't declare tag_scope, so no

@@ -2,12 +2,12 @@
   "spdxVersion": "SPDX-2.3",
   "dataLicense": "CC0-1.0",
   "SPDXID": "SPDXRef-DOCUMENT",
-  "name": "navi Ensemble 2.47.572 SBOM",
-  "documentNamespace": "https://github.com/packetchaos/ensemble/sbom/2.47.572/9e89090e-ec10-5283-8d5c-8a1045f20dff",
+  "name": "navi Ensemble 3.47.577 SBOM",
+  "documentNamespace": "https://github.com/packetchaos/ensemble/sbom/3.47.577/4956caf3-fd05-586a-80fd-f1b3d542f603",
   "creationInfo": {
-    "created": "2026-12-29T15:43:50Z",
+    "created": "2026-12-30T02:22:32Z",
     "creators": [
-      "Tool: tools/sbom.py-2.47.572",
+      "Tool: tools/sbom.py-3.47.577",
       "Person: Casey Reid (packetchaos)"
     ]
   },
@@ -15,7 +15,7 @@
     {
       "SPDXID": "SPDXRef-navi-ensemble",
       "name": "navi Ensemble",
-      "versionInfo": "2.47.572",
+      "versionInfo": "3.47.577",
       "supplier": "Person: Casey Reid (packetchaos)",
       "downloadLocation": "https://github.com/packetchaos/ensemble",
       "filesAnalyzed": false,
@@ -27,7 +27,7 @@
         {
           "referenceCategory": "PACKAGE-MANAGER",
           "referenceType": "purl",
-          "referenceLocator": "pkg:github/packetchaos/ensemble@2.47.572"
+          "referenceLocator": "pkg:github/packetchaos/ensemble@3.47.577"
         }
       ]
     },
@@ -380,6 +380,25 @@
       ]
     },
     {
+      "SPDXID": "SPDXRef-pypi-cryptography",
+      "name": "cryptography",
+      "versionInfo": ">=42",
+      "downloadLocation": "NOASSERTION",
+      "filesAnalyzed": false,
+      "licenseDeclared": "Apache-2.0 OR BSD-3-Clause",
+      "licenseConcluded": "NOASSERTION",
+      "copyrightText": "NOASSERTION",
+      "primaryPackagePurpose": "LIBRARY",
+      "comment": "Service mode: encrypts each user's stored SSH password / key (core/accounts.py) (scope: optional)",
+      "externalRefs": [
+        {
+          "referenceCategory": "PACKAGE-MANAGER",
+          "referenceType": "purl",
+          "referenceLocator": "pkg:pypi/cryptography"
+        }
+      ]
+    },
+    {
       "SPDXID": "SPDXRef-pypi-boto3",
       "name": "boto3",
       "versionInfo": ">=1.34",
@@ -594,6 +613,11 @@
     },
     {
       "spdxElementId": "SPDXRef-pypi-werkzeug",
+      "relationshipType": "OPTIONAL_DEPENDENCY_OF",
+      "relatedSpdxElement": "SPDXRef-navi-ensemble"
+    },
+    {
+      "spdxElementId": "SPDXRef-pypi-cryptography",
       "relationshipType": "OPTIONAL_DEPENDENCY_OF",
       "relatedSpdxElement": "SPDXRef-navi-ensemble"
     },

@@ -68,6 +68,7 @@
   .intent .st{display:block;margin-top:6px;font-size:11.5px;color:var(--ink-3)}
   section.card[data-g]:not(.gshow){display:none}
   .moretoggle{margin-top:10px}
+  #secServer [hidden]{display:none!important}
   .crownrow{display:flex;align-items:flex-end;gap:12px;flex-wrap:wrap;margin-top:12px}
   .clk{display:grid;gap:8px;margin-top:8px}
   .clk label.opt{display:flex;gap:10px;align-items:flex-start;border:1px solid var(--line);border-radius:10px;padding:9px 12px;cursor:pointer;background:var(--panel)}
@@ -127,6 +128,31 @@
     <div class="statline" id="aiChips"></div>
     <div class="envgrid" id="envGridAi"></div>
     <div id="aiFlash" class="flash" style="margin-top:10px"></div>
+  </section>
+
+  <!-- WORKBENCH / SERVICE (core/service.py) -->
+  <section class="card" id="secServer" data-g="safety">
+    <div class="toolbar"><div><h2 style="margin:0">🖧 Where the console runs <span id="svChip" class="chip" style="margin-left:6px"></span></h2>
+      <p class="sub" style="margin:2px 0 0">For you alone on this machine, or shared on your network. A change takes effect the next time the console starts.</p></div>
+      <button class="btn run" id="svSave" style="margin-left:auto">💾 Save for next start</button></div>
+    <div id="svFlash" class="flash" role="status" style="margin-top:10px"></div>
+    <div class="clk" id="svModes">
+      <label class="opt"><input type="radio" name="svMode" value="workbench"><div><div class="t">Workbench</div><div class="h">Only this machine can connect. No sign-in.</div></div></label>
+      <label class="opt"><input type="radio" name="svMode" value="service"><div><div class="t">Service</div><div class="h">Other people open it over the network. Everyone signs in with their own account over HTTPS, and their role decides what they can do. Remote execution is off.</div></div></label>
+    </div>
+    <div id="svOpts" hidden>
+      <div class="envgrid" style="margin-top:12px">
+        <div class="envf"><label class="lbl" for="svBind">Listen address</label><input class="fld" id="svBind" placeholder="127.0.0.1"><p class="help">0.0.0.0 = every network address of this machine. Behind a proxy on this machine, keep 127.0.0.1.</p></div>
+        <div class="envf"><label class="lbl" for="svPort">Port</label><input class="fld" id="svPort" inputmode="numeric" placeholder="8000"><p class="help">Fixed. If it's taken, the service doesn't start.</p></div>
+        <div class="envf"><label class="lbl" for="svHosts">Names people type</label><input class="fld" id="svHosts" placeholder="ensemble.example.com"><p class="help">Separate several with commas. Any other name gets a 403.</p></div>
+        <div class="envf"><label class="lbl" for="svTls">HTTPS comes from</label><select class="fld" id="svTls"><option value="self">Self-signed (made for you)</option><option value="cert">My own certificate</option><option value="proxy">A reverse proxy</option></select><p class="help">Self-signed is encrypted, but browsers warn on the first visit. Use your own certificate for a wider team.</p></div>
+        <div class="envf" data-tls="cert"><label class="lbl" for="svCert">Certificate file</label><input class="fld" id="svCert" placeholder="/path/to/fullchain.pem"><p class="help">PEM, with any intermediate certificates.</p></div>
+        <div class="envf" data-tls="cert"><label class="lbl" for="svKey">Private key file</label><input class="fld" id="svKey" placeholder="/path/to/key.pem"><p class="help">PEM, without a password.</p></div>
+        <div class="envf" data-tls="proxy"><label class="lbl" for="svProxy">Proxy address</label><input class="fld" id="svProxy" placeholder="127.0.0.1"><p class="help">Only this address may pass on remote requests. The proxy must keep the Host header and send X-Forwarded-Proto and X-Forwarded-For.</p></div>
+      </div>
+    </div>
+    <div id="svTokens" class="statline" style="margin-top:12px"></div>
+    <div id="svNew"></div>
   </section>
 
   <!-- SAFETY GATES -->
@@ -887,6 +913,56 @@ document.getElementById('slaSave').onclick=async()=>{
 document.getElementById('slaBuildFixed').onclick=(e)=>startNavi({kind:'fixed'}, e.currentTarget, '<span style="color:var(--ok)">🧱 Building the Fixed table (navi config update fixed)…</span> Streams below. When it finishes, click <b>Recalculate SLA</b>.');
 document.getElementById('slaCalc').onclick=(e)=>startNavi({kind:'sla_calc'}, e.currentTarget, '<span style="color:var(--ok)">🧮 Recalculating SLA verdicts (navi config sla calculate)…</span> Streams below. Reload SLA Tracker when it finishes.');
 
-loadStatus(); loadDb(); loadJobs(); loadSla();
+// ---- Workbench / Service (core/service.py) — saved for the next start ----
+let SV=null;
+const SVF={svBind:'HOUNDS_BIND',svPort:'PORT',svHosts:'HOUNDS_ALLOWED_HOSTS',svCert:'HOUNDS_TLS_CERT',svKey:'HOUNDS_TLS_KEY',svProxy:'HOUNDS_TRUSTED_PROXY'};
+const svEl=id=>document.getElementById(id);
+const svMode=()=>(document.querySelector('input[name=svMode]:checked')||{}).value||'workbench';
+function svShow(){
+  const on=svMode()==='service';
+  document.querySelectorAll('#svModes .opt').forEach(l=>l.classList.toggle('on',l.querySelector('input').checked));
+  svEl('svOpts').hidden=!on;
+  if(SV){ const s=SV.service; svEl('svChip').textContent=s.mode+(svMode()!==s.saved.HOUNDS_MODE?' · '+svMode()+' not saved yet':s.restart_needed?' · restart to switch or apply changes':''); }
+  document.querySelectorAll('#svOpts [data-tls]').forEach(d=>{ d.hidden=d.dataset.tls!==svEl('svTls').value; });
+}
+function renderSv(o, keepForm){
+  if(o) SV=o; const s=SV.service, admin=SV.can_change;
+  if(!keepForm){
+    document.querySelectorAll('input[name=svMode]').forEach(r=>{ r.checked=r.value===s.saved.HOUNDS_MODE; });
+    Object.keys(SVF).forEach(id=>{ svEl(id).value=s.saved[SVF[id]]||''; });
+    svEl('svTls').value=s.saved.HOUNDS_TLS_CERT?'cert':s.saved.HOUNDS_TRUSTED_PROXY?'proxy':'self'; }
+  document.querySelectorAll('#secServer input,#secServer select,#svSave').forEach(e=>{ e.disabled=!admin; });
+  svEl('svTokens').innerHTML='<a class="btn ghost sm" href="/web/account.html">👥 Accounts and audit log</a>'
+    +(s.fingerprint?'<div class="sub" style="flex-basis:100%">Self-signed certificate, SHA-256: <span class="mono" style="word-break:break-all">'+esc(s.fingerprint)+'</span><br>Compare it with the one the browser shows before accepting the warning.</div>':'');
+  svShow();
+  if(s.error) flash('svFlash','✗ '+esc(s.error),'crit');
+  else if(s.shell_keys.length&&admin) flash('svFlash','Set in the server\'s shell, which wins over what you save here: <span class="mono">'+esc(s.shell_keys.join(', '))+'</span>','run');
+}
+function svFirst(n){ if(!n) return;
+  svEl('svNew').innerHTML='<div class="clkwhy"><b>Copy this now — it is shown only once.</b><div style="margin-top:8px">First account: <b>'+esc(n.username)+'</b><br>Temporary password: <code style="user-select:all">'+esc(n.password)+'</code></div><div style="margin-top:8px">You choose your own password when you first sign in, then add other people under Accounts.</div></div>'; }
+function svFail(why,id){ flash('svFlash','✗ <b>Not saved</b> — the next start is unchanged. '+esc(why),'crit');
+  svEl('svFlash').scrollIntoView({block:'nearest'}); if(id) svEl(id).focus({preventScroll:true}); }
+async function svPost(action,body){ let o; flash('svFlash','<span class="spin"></span> saving…','run');
+  try{ o=await API.post(action,Object.assign({confirm:true},body)); }catch(e){ o={ok:false,error:e.message}; }
+  if(!o||!o.ok){ svFail((o&&o.error)||'The console did not answer.'); return null; }
+  svFirst(o.new_account); return o; }
+svEl('svSave').onclick=async()=>{
+  const m=svMode(), set={HOUNDS_MODE:m}; Object.keys(SVF).forEach(id=>{ set[SVF[id]]=svEl(id).value.trim(); });
+  const how=svEl('svTls').value;
+  if(how!=='cert') set.HOUNDS_TLS_CERT=set.HOUNDS_TLS_KEY='';
+  if(how!=='proxy') set.HOUNDS_TRUSTED_PROXY='';
+  if(m==='service'){          // say what's missing before asking to confirm
+    if(how==='proxy'){ if(!set.HOUNDS_TRUSTED_PROXY) return svFail('Enter the address of the proxy that provides it.','svProxy'); }
+    else if(how==='cert'&&(!set.HOUNDS_TLS_CERT||!set.HOUNDS_TLS_KEY)) return svFail('Enter both the certificate file and its private key file, or choose Self-signed.',set.HOUNDS_TLS_CERT?'svKey':'svCert'); }
+  if(!confirm(m==='service'?'Run as a service from the next start?\n\nPeople you give an account will be able to open this console over the network. Their role decides what they can do.'
+    :'Run as a workbench from the next start?\n\nOnly this machine will be able to connect.')) return svFail('You cancelled the confirmation.');
+  const o=await svPost('service_save',{settings:set}); if(!o) return;
+  renderSv(o); flash('svFlash',((o.warnings||[]).length?'⚠ '+esc(o.warnings.join(' '))+'<br>':'')+'✓ Saved. '+(o.service.restart_needed?'Restart the console to apply it'+(m==='service'?', then open it with <b>https://</b> and sign in.':'.'):'It already runs this way.'),'ok');
+};
+document.querySelectorAll('input[name=svMode]').forEach(r=>r.onchange=()=>{ if(svMode()==='service'&&!svEl('svBind').value) svEl('svBind').value='0.0.0.0'; svShow(); });
+svEl('svTls').onchange=()=>{ if(svEl('svTls').value==='proxy'&&svEl('svBind').value==='0.0.0.0') svEl('svBind').value='127.0.0.1'; svShow(); };
+async function loadSv(){ let o; try{ o=await API.post('service_status'); }catch(e){ return; } if(o&&o.ok) renderSv(o); }
+
+loadStatus(); loadSv(); loadDb(); loadJobs(); loadSla();
 </script>
 </body></html>

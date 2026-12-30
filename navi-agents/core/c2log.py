@@ -160,6 +160,9 @@ def _operator():
     try:
         from core import gates
         c = gates._CLIENT.get()
+        if gates.current_user():                 # service mode: the account, not the server's own user
+            who = gates.current_user()["username"]
+            return "%s@%s" % (who, gates.current_user()["ip"])
         if c and c.get("http") and not gates.client_is_loopback():
             where = "remote:" + str((c.get("peer") or ("?",))[0] if isinstance(c.get("peer"), (tuple, list))
                                     else c.get("peer"))

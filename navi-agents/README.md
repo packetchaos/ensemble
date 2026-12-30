@@ -48,7 +48,7 @@ run and starts the zero-dependency stdlib server — the reference server, whate
 (build 529). `python3 run.py fastapi` / `flask` remain opt-in alternatives behind the same
 security policy.
 
-The header shows the version, e.g. **v2.47.572** — `MAJOR.<specialists>.<build>`, where the middle
+The header shows the version, e.g. **v3.47.577** — `MAJOR.<specialists>.<build>`, where the middle
 number is the count of specialists the server discovered (`core/version.py`).
 
 **Point at your real tenant** (live data + tagging):
@@ -381,13 +381,16 @@ mission and icon go in `core/brand.py`. See
 
 ## Security model
 
-The console is a **local** tool by default. `core/security.py` is the single policy every
+The console is a **local** tool by default (a *workbench*). To share it, run it as a
+**service** ([INSTALL → Run it as a service](INSTALL.md#run-it-as-a-service)): everyone signs in with
+their own account, always over HTTPS, and remote execution is off. The table describes a workbench; the
+service differences follow it. `core/security.py` is the single policy every
 server (stdlib, Flask, FastAPI) applies to every request:
 
 | Control | Default | How to change it |
 |---|---|---|
 | **Bind address** | `127.0.0.1` — only this machine can connect | `HOUNDS_BIND=0.0.0.0` (or a specific IP) opts in to LAN access; startup prints a loud warning |
-| **Host allowlist** (every request, GET too) | `localhost`, `127.0.0.1`, `[::1]` on any port; anything else → `403`. This is what defeats DNS rebinding | `HOUNDS_ALLOWED_HOSTS=hounds.lan,10.0.0.5` adds names/IPs. With a non-loopback `HOUNDS_BIND` the bound IP and this machine's hostname/IPs are added |
+| **Host allowlist** (every request, GET too) | `localhost`, `127.0.0.1`, `[::1]` on any port; anything else → `403`. This is what defeats DNS rebinding | `HOUNDS_ALLOWED_HOSTS=hounds.lan,10.0.0.5` adds names/IPs, and turns the access token on (build 573): a name beyond localhost means someone else can reach the console. With a non-loopback `HOUNDS_BIND` the bound IP and this machine's hostname/IPs are added |
 | **Access token** | not needed on loopback | With a non-loopback bind every `/api` call needs this launch's token. It is printed **once**, in the startup URL (`http://host:port/?token=…`); opening that URL swaps it for an `HttpOnly; SameSite=Strict` cookie. Scripts send `X-Hounds-Token: <token>`. A new token is generated on every start. `HOUNDS_REQUIRE_TOKEN=1` demands it on loopback too (shared jump boxes, where other local users can reach 127.0.0.1) |
 | **Remote writes** (build 529) | every action that changes something outside the console — Tenable tags / ACR, email, remote execution, scan launch / delete, armed Automation Station runs, any `confirm:true` payload — answers `403 remote_refused` unless the browser is on this machine. A LAN browser can still read, preview (dry runs), stop work and edit local app state | `HOUNDS_REMOTE_WRITES=1` in the environment (never from the browser) lets remote browsers through to the normal write gates |
 | **POST guard** | JSON `Content-Type` required; a present `Origin` must be same-origin with an allowed host; `Origin: null` and `Sec-Fetch-Site: cross-site` refused | — |
@@ -395,6 +398,31 @@ server (stdlib, Flask, FastAPI) applies to every request:
 | **Static files** | only page assets (`.html .css .js .json .md .csv .txt .pdf`, images, fonts) under `/agents/`, `/web/`, `/static/` — never `.py` source, `__pycache__` or dotfiles | — |
 | **Limits** | request bodies capped at 80 MB (above the 64 MB page-cache entry) → `413`; socket timeout 120 s | `HOUNDS_MAX_BODY`, `HOUNDS_SOCKET_TIMEOUT` |
 | **File modes** | the servers and the MCP server run with `umask 077`; caches, logs, alert state, Automation Station policies, Remote Remediation uploads are written `0600` (dirs `0700`) | — |
+
+**Behind a reverse proxy** every user connects from the proxy's address, often `127.0.0.1`. A request with
+forwarding headers, or for a `HOUNDS_ALLOWED_HOSTS` name, is therefore never treated as this machine; a
+workbench asks it for the token or refuses it. A proxy that sends no forwarding headers and rewrites the Host
+header can't be detected, so don't put a proxy in front of a workbench: use service mode.
+
+**Service mode** (`HOUNDS_MODE=service`, `core/service.py`):
+
+| Control | In service mode |
+|---|---|
+| **Sign-in** | every page, asset and API call, from this machine too, with a username and password. Accounts live in `hounds.users.db` (SQLite, 0600), which no console SQL can reach. Passwords are PBKDF2-HMAC-SHA256 hashes (600,000 rounds), 12 characters or more. There is no default password: the first `admin` gets a random one, shown once, and must change it. Five wrong passwords from one address mean a wait, doubling up to 15 minutes |
+| **Sessions** | a random id in an `HttpOnly; Secure; SameSite=Strict` cookie, never the password. Sign-out, 12 idle hours, 7 days, a new password or role, disabling the account or a restart ends it |
+| **Viewer** | read-only: no tags, ACR, mail, scans, syncs, settings, dashboard edits or job control, no AI prompt log, command history or remediation plans (`core.launcher.viewer_refusal`) |
+| **Operator** | also the actions that change things, from any machine. The write gates and confirmations still apply. `HOUNDS_REMOTE_WRITES` is ignored |
+| **Admin** | also accounts and settings. Opening a write gate, changing `NAVI_DB_PATH` or how the console runs still needs a direct connection from the console's own machine |
+| **Audit log** | sign-ins, account changes and every action that changes something: who, from where, what, and whether it worked. Newest 200,000 entries; admins read and export it on the Accounts page |
+| **SSH identities** | each operator or admin can store an SSH username, password, key and passphrase for Remote Remediation later. **Nothing uses them yet.** Secrets are AES-256-GCM encrypted (needs `pip install cryptography`) with a key in `hounds.users.db.key`, and no page or API returns them. An admin can remove someone's but not set or read them. Whoever can read both files on the server can decrypt them |
+| **HTTPS** | always (TLS 1.2+): your certificate, or a proxy named in `HOUNDS_TRUSTED_PROXY` that sends `X-Forwarded-Proto: https`. With neither, the console makes its own self-signed certificate in `hounds.tls/` (key 0600, git-ignored; never shipped, so no two installs share a key) and prints its fingerprint |
+| **Port** | fixed; a busy port stops the start |
+| **Damaged files** | if `hounds.service.json` or `hounds.users.db` can't be read, or other users can write it, nothing starts (it might have said *service*); `HOUNDS_MODE=workbench` overrides that for one start |
+| **Connections** | at most 400, 100 per address; 15 s to say something before signing in |
+| **Remote execution** | off, whatever the gates say |
+
+The MCP server's HTTP mode has
+no sign-in in either mode; keep it on loopback.
 
 **Settings that can't be changed from the browser.** The Settings page can't set
 `NAVI_BIN` or `NAVI_CWD` at all — a browser-settable binary path or working directory is

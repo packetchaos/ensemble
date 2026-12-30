@@ -9,6 +9,9 @@ __pycache__/
 
 # secrets — Settings config store + dotenv
 hounds.config.json*
+hounds.service.json*
+hounds.tls/
+hounds.users.db*
 hounds.config.json.tmp
 .env
 

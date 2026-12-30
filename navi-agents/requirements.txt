@@ -6,6 +6,9 @@
 # that needs a package, for AWS credential resolution + SigV4 signing:
 #   boto3>=1.34        # only when NAVI_LLM_PROVIDER=bedrock
 
+# Service mode (optional): encrypts each user's SSH password / key
+#   cryptography>=42      # only to store SSH credentials (core/accounts.py)
+
 # FastAPI server
 fastapi>=0.110
 uvicorn[standard]>=0.27

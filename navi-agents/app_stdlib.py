@@ -12,15 +12,17 @@ import json
 import os
 import select
 import socket
+import sys
 import threading
 import time
 import urllib.parse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+import ssl
 
-from core import security
+from core import security, service
 security.harden_process()                 # umask 077 before anything creates a file
 
-from core import launcher, db  # noqa: E402
+from core import accounts, launcher, db  # noqa: E402
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 WEB = os.path.join(HERE, "web")
@@ -63,9 +65,13 @@ class _DisconnectWatch:
                 r, _, x = select.select([self.sock], [], [self.sock], 0)
                 if x:
                     raise OSError("socket exception")
-                if r and not self.sock.recv(1, socket.MSG_PEEK):
-                    self.token.cancel()
-                    return
+                if r:
+                    # TLS: peek under the encryption (SSLSocket.recv refuses flags). The client has
+                    # nothing left to say, so any record now is its close_notify.
+                    tls = isinstance(self.sock, ssl.SSLSocket)
+                    if tls or not self.sock.recv(1, socket.MSG_PEEK):
+                        self.token.cancel()
+                        return
             except (OSError, ValueError):
                 self.token.cancel()
                 return
@@ -83,6 +89,14 @@ class _DisconnectWatch:
 
 class Handler(BaseHTTPRequestHandler):
     timeout = security.SOCKET_TIMEOUT       # a stalled client can't pin a worker thread forever
+
+    def setup(self):
+        super().setup()
+        if service.enabled():               # shorter until it has signed in (_gate lifts it)
+            self.connection.settimeout(service.SIGNED_OUT_TIMEOUT)
+
+    def version_string(self):
+        return "navi-ensemble"              # not the Python version
 
     def _peer(self):
         try:
@@ -103,9 +117,14 @@ class Handler(BaseHTTPRequestHandler):
                     self._send(code, b"", "text/plain; charset=utf-8", extra=hdrs)
                 return True
         bad = security.check(method, u.path, self.headers.get, self._peer())
+        if bad and bad[0] == 401 and service.enabled() and method == "GET" and not u.path.startswith("/api/"):
+            self._send(401, service.login_page(self.headers.get, self._peer()), MIME[".html"])
+            return True
         if bad:
             self._send(bad[0], {"ok": False, "error": bad[1]})
             return True
+        if service.enabled() and not u.path.startswith("/auth/"):
+            self.connection.settimeout(self.timeout)
         return False
 
     def _send(self, code, body, ctype="application/json; charset=utf-8", extra=None):
@@ -144,7 +163,11 @@ class Handler(BaseHTTPRequestHandler):
         if u in ("/", "/index.html"):
             return self._file(os.path.join(WEB, "index.html"))
         if u == "/api/health":
-            return self._send(200, launcher.health())
+            h = launcher.health()
+            if service.enabled() and isinstance(h, dict):
+                who = service.identity(self.headers.get, self._peer()) or {}
+                h = dict(h, user={k: who.get(k) for k in ("username", "role")})
+            return self._send(200, h)
         if u == "/api/registry":
             return self._send(200, launcher.registry())
         if u == "/api/jobs":
@@ -161,6 +184,18 @@ class Handler(BaseHTTPRequestHandler):
             return self._static(AGENTS, u[len("/agents/"):])
         self._send(404, {"error": "not found"})
 
+    def _auth(self, u, n):
+        """Service mode: sign in, sign out, change a password (core.service.auth)."""
+        if n > 4096:
+            self.close_connection = True
+            return self._send(413, {"ok": False, "error": "request too large"})
+        try:
+            body = json.loads(self.rfile.read(n) or b"{}")
+        except ValueError:
+            body = None
+        code, out, hdrs = service.auth(u, body, self._peer(), self.headers.get)
+        return self._send(code, out, extra=hdrs)
+
     def do_POST(self):
         u = urllib.parse.urlparse(self.path).path
         if self._gate("POST"):
@@ -176,6 +211,8 @@ class Handler(BaseHTTPRequestHandler):
         if (self.headers.get("Transfer-Encoding") or "").lower() == "chunked":
             self.close_connection = True
             return self._send(411, {"ok": False, "error": "Content-Length required"})
+        if service.enabled() and u in service.AUTH_PATHS:
+            return self._auth(u, n)
         if u == "/api/jobs/clear":
             return self._send(200, launcher.jobs_clear())
         if u == "/api/jobs/cancel":
@@ -199,8 +236,11 @@ class Handler(BaseHTTPRequestHandler):
             tab = (self.headers.get("X-Hounds-Tab") or "").strip()[:64] or None
             token = db.Cancel()
             with _DisconnectWatch(self.connection, token):
-                body, status = launcher.dispatch(parts[1], parts[2], payload, peer=self._peer(),
-                                                 http=True, budget_hint=hint, cancel=token, tab=tab)
+                body, status = launcher.dispatch(parts[1], parts[2], payload,
+                                                 peer=security.client_peer(self._peer(), self.headers.get),
+                                                 http=True, budget_hint=hint, cancel=token, tab=tab,
+                                                 user=service.identity(self.headers.get, self._peer())
+                                                 if service.enabled() else None)
             try:
                 if isinstance(body, (dict, list)):
                     body = json.dumps(body).encode()
@@ -248,7 +288,61 @@ def _resume_schedules():
         print("  (release schedule not resumed: %s)" % e)
 
 
+def _serve(srv):
+    _print_write_status()
+    _resume_schedules()
+    try:
+        srv.serve_forever()
+    except KeyboardInterrupt:
+        print("\nstopped.")
+
+
+def _run_service():
+    """HOUNDS_MODE=service: start only when it's safe, on exactly the configured port."""
+    errors, warnings = service.preflight()
+    if errors:
+        raise SystemExit("\nnavi Ensemble did not start as a service:\n" + "".join("  • %s\n" % e for e in errors)
+                         + "Fix this, or start a workbench once with HOUNDS_MODE=workbench python3 run.py")
+    if not accounts.count() and not sys.stdout.isatty():
+        raise SystemExit("navi Ensemble has no accounts yet, and won't print a password into a log. Run "
+                         "`python3 run.py users` in a terminal, then start it again.")
+    port = int(os.environ.get("PORT") or "8000")
+    try:
+        service.ensure_cert()
+    except (OSError, ValueError) as e:
+        raise SystemExit("navi Ensemble did not start as a service: %s" % e)
+    try:
+        srv = service.make_server(security.bind_host(), port, Handler)
+    except OSError as e:
+        raise SystemExit("navi Ensemble can't listen on %s port %d: %s. A service keeps its port, so it doesn't "
+                         "try another." % (security.bind_host(), port, e.strerror or e))
+    first = accounts.ensure_admin()
+    print("\n" + "=" * 60)
+    print("  navi Ensemble is running as a service.")
+    print("      →  %s" % service.base_url(port))
+    print("  On this machine: %s://localhost:%d/" % ("https" if service.tls_on() else "http", port))
+    if service.self_signed():
+        print("  HTTPS: self-signed certificate, so browsers warn on the first visit. SHA-256 fingerprint:")
+        print("    " + service.fingerprint())
+    print("=" * 60)
+    if first:
+        accounts.audit("account.create", "first start", detail={"account": first[0], "role": "admin"})
+        accounts.show_new(*first)
+    for w in warnings:
+        print("WARNING: " + w)
+    _serve(srv)
+
+
 def main():
+    try:
+        sys.stdout.reconfigure(line_buffering=True)      # a service's log shows the banner right away
+    except (AttributeError, ValueError) as _e:
+        _swallowed(_e)
+    bad = service.start_problem()
+    if bad:
+        raise SystemExit("navi Ensemble did not start: " + bad)
+    if service.enabled() or service.preflight()[0]:       # an unknown HOUNDS_MODE stops here too
+        return _run_service()
     want = int(os.environ.get("PORT", "8000"))
     # Bind the requested port; if it's taken, walk up to the next free one so a busy
     # 8000 never leaves the user staring at a dead/blank tab. All frontend links are
@@ -284,12 +378,7 @@ def main():
         print("  (the URL carries this launch's access token — it is printed only here)")
     print(f"  (open the URL — do NOT double-click web/index.html)")
     print("=" * 60 + "\n")
-    _print_write_status()
-    _resume_schedules()
-    try:
-        srv.serve_forever()
-    except KeyboardInterrupt:
-        print("\nstopped.")
+    _serve(srv)
 
 
 if __name__ == "__main__":

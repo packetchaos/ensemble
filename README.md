@@ -13,7 +13,7 @@ navi Ensemble grew out of **The Hounds**, the proof-of-concept project. The new 
 has matured: server-side caching, an architecture built for very large estates, and a consistent
 interface across every specialist.
 
-Version `2.47.572`. The scheme is `MAJOR.<specialists>.<build>`, where the middle number is the count of
+Version `3.47.577`. The scheme is `MAJOR.<specialists>.<build>`, where the middle number is the count of
 specialists the server discovers (46 in this release; see `navi-agents/core/version.py`).
 
 ## Quick start
@@ -116,7 +116,8 @@ Grouped by mission. Nine "heroes" carry a codename; everyone else goes by their 
 
 ## Network and data flows
 
-The console listens on localhost by default and reads `navi.db` locally. Everything that leaves the machine is
+The console listens on localhost by default (to share it on a network, run it as a
+[service](navi-agents/INSTALL.md#run-it-as-a-service)) and reads `navi.db` locally. Everything that leaves the machine is
 listed here (and in the CycloneDX SBOM's `services`, `navi-agents/sbom/navi-ensemble.cdx.json`). Nothing else is
 contacted, and no telemetry is sent anywhere.
 

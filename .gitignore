@@ -13,6 +13,9 @@
 .env
 .env.*
 hounds.config.json*
+hounds.service.json*
+hounds.tls/
+hounds.users.db*
 __pycache__/
 *.pyc
 

@@ -4,7 +4,7 @@ Scans web/ (except the generated one-pagers' embedded images), agents/*/page.htm
 and tools/hound_pages/*.json for retired brand words, codenames and dog breeds. Stable identifiers that
 users' saved state, scripts and dashboards depend on are ALLOWED (see ALLOW — each has a reason).
 Also checks: core/brand.py ⇄ web/assets/brand.js agree, every manifest matches the roster, only the nine
-heroes carry a codename, Argos now names IoT Discovery (iot_squad), and the version is 2.<n>.<build>.
+heroes carry a codename, Argos now names IoT Discovery (iot_squad), and the version is 3.<n>.<build>.
 Run: python3 tests/test_brand_rename.py"""
 import glob
 import json
@@ -125,7 +125,7 @@ check(".hcrest{display:inline-block;background:#fff url('/static/brand-mark.png"
 
 # ── 5. stable identifiers survived ──────────────────────────────────────────────────────────
 ver = version.version_string()
-check(re.fullmatch(r"2\.\d+\.%d" % version.BUILD, ver) is not None and version.MAJOR == 2, "version 2.<specialists>.<build>: " + ver)
+check(re.fullmatch(r"3\.\d+\.%d" % version.BUILD, ver) is not None and version.MAJOR == 3, "version 3.<specialists>.<build>: " + ver)
 check(os.path.exists(os.path.join(ROOT, "web", "hounds", "cisakev.html")), "/web/hounds/<id>.html one-pagers still exist")
 check("https://github.com/packetchaos/ensemble/tree/main/navi-agents/agents/" in cjs and "packetchaos/the-hounds-repo" not in cjs,
       "‹ › Code buttons point at the ensemble repo")

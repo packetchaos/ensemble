@@ -49,6 +49,8 @@ PACKAGES = {
               "why": "web server option (app_flask.py)"},
     "werkzeug": {"license": "BSD-3-Clause", "scope": "optional", "imports": ["werkzeug"], "via": "flask",
                  "why": "Flask's WSGI toolkit (imported directly by app_flask.py)"},
+    "cryptography": {"license": "Apache-2.0 OR BSD-3-Clause", "scope": "optional", "imports": ["cryptography"], "range": ">=42",
+              "why": "Service mode: encrypts each user's stored SSH password / key (core/accounts.py)"},
     "boto3": {"license": "Apache-2.0", "scope": "optional", "imports": ["boto3"], "range": ">=1.34",
               "why": "only when NAVI_LLM_PROVIDER=bedrock (AWS credentials + SigV4)"},
     "certifi": {"license": "MPL-2.0", "scope": "optional", "imports": ["certifi"],

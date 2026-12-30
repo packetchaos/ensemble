@@ -41,7 +41,6 @@ import collections
 import functools
 import json
 import os
-import re
 import sys
 import threading
 import time
@@ -128,13 +127,6 @@ KEEP_RESULTS = 50
 # whole specialists this server never dispatches to: the console's control plane (env,
 # gates, navi syncs, page-cache writes, Run the Ensemble) and the scaffold
 DENY_AGENTS = {"settings", "hub", "_template"}
-# actions that change the console's OWN state without touching Tenable (so the launcher
-# doesn't list them as writes): dashboards, saved SQL, page cache, release config, planned
-# runs, acknowledgements, cancels
-_LOCAL_STATE = re.compile(
-    r"^(board_(save|new|delete|default|import)|sql_(save|approve|delete)|pc_(put|patch|del)|"
-    r"release_.+|.*cancel|ack|plan_validate)$")
-_DENY_PAIRS = {("contract", "load"), ("scan_confirm", "plan")}
 WRITE_FLAGS = ("confirm", "armed", "force", "send")
 
 
@@ -151,11 +143,8 @@ _WRITES = _write_names()
 
 
 def _is_write(agent, action) -> bool:
-    if action in _WRITES or f"{agent}.{action}" in _WRITES:
-        return True
-    if L._WRITE_NAME.match(action) and action not in L._READ_OK_NAMES:
-        return True
-    return bool(_LOCAL_STATE.match(action)) or (agent, action) in _DENY_PAIRS
+    # the launcher's one rule (service-mode viewers use it too) + its declared "agent.action" names
+    return action in _WRITES or f"{agent}.{action}" in _WRITES or L.changes_state(agent, action)
 
 
 def _actions(agent):

@@ -77,7 +77,8 @@ def _con():
 def _audit(con, what, board="", detail=""):
     try:
         from core import gates
-        who = "loopback" if gates.client_is_loopback() else "remote"
+        u = gates.current_user()
+        who = u["username"] if u else "loopback" if gates.client_is_loopback() else "remote"
     except Exception:
         who = ""
     con.execute("INSERT INTO audit VALUES (?,?,?,?,?)", (time.time(), who, what, board, str(detail)[:500]))

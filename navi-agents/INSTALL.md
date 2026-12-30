@@ -78,7 +78,7 @@ Every server listens on **127.0.0.1** only. Open the URL printed at startup.
   every restart. Prefer an SSH tunnel (`ssh -L 8000:127.0.0.1:8000 jumpbox`) when you can.
 - **Host names**: requests must name the console as `localhost`, `127.0.0.1` or `[::1]` (or,
   with `HOUNDS_BIND`, this machine's hostname/IP). Add others with
-  `HOUNDS_ALLOWED_HOSTS=hounds.lan,10.0.0.5`. Anything else gets `403` (this blocks DNS
+  `HOUNDS_ALLOWED_HOSTS=hounds.lan,10.0.0.5`, which also turns the access token on. Anything else gets `403` (this blocks DNS
   rebinding).
 - **Writes stay on this machine**: from another machine you can read, preview and stop work, but
   tagging, ACR changes, email, remote execution and scan launch answer `403` unless the server was
@@ -91,6 +91,66 @@ Every server listens on **127.0.0.1** only. Open the URL printed at startup.
   (set them in the shell / `.env` / `hounds.config.json` and restart). Enabling the write,
   email and remote-execution gates or changing `NAVI_DB_PATH` from Settings needs a browser on
   this machine and a confirmation. See [README → Security model](README.md#security-model).
+
+### Run it as a service
+
+A **workbench** (the default) is for one person on one machine. A **service** is shared: people open it over the
+network and sign in with their own account. A viewer reads, an operator also makes changes, an admin also manages
+accounts and settings.
+
+1. Open **Settings → Safety & access → Where the console runs** on the console's machine and pick *Service*.
+2. Set the listen address, the port, the names people will type, and where HTTPS comes from. *Self-signed* needs
+   nothing from you: the console makes its own certificate.
+3. Save, and copy the temporary password of the first account, `admin`. It's shown once.
+4. Restart the console, open it with `https://`, sign in and choose your own password.
+5. Add people under **👤 (your name) → Accounts**. Each gets a temporary password to change at the first sign-in.
+
+Without a browser, use the environment or `.env`, then make the first account before the first start:
+
+```
+HOUNDS_MODE=service
+HOUNDS_BIND=0.0.0.0
+PORT=8443
+HOUNDS_ALLOWED_HOSTS=ensemble.example.com
+# leave these two out for a self-signed certificate
+HOUNDS_TLS_CERT=/etc/ensemble/fullchain.pem
+HOUNDS_TLS_KEY=/etc/ensemble/key.pem
+```
+
+```
+python3 run.py users                      # make the first admin, or list the accounts
+python3 run.py                            # start
+python3 run.py users add dana operator    # viewer, operator or admin
+python3 run.py users reset admin          # locked out? a new temporary password, and enable the account
+```
+
+**Behind a reverse proxy**, leave the certificate out, keep `HOUNDS_BIND=127.0.0.1` when the proxy is on the same
+machine, and set `HOUNDS_TRUSTED_PROXY` to the proxy's address. nginx needs:
+
+```
+location / {
+    proxy_pass http://127.0.0.1:8000;
+    proxy_set_header Host $http_host;
+    proxy_set_header X-Forwarded-For $remote_addr;
+    proxy_set_header X-Forwarded-Proto $scheme;
+    proxy_read_timeout 1h;
+    client_max_body_size 80m;
+}
+```
+
+If the console and proxy are on different machines, the hop between them is plain HTTP unless you also give the
+console a certificate.
+
+**The self-signed certificate** is made with `openssl` the first time and kept in `hounds.tls/`. It's renewed at a
+start when it has under 30 days left or lacks a name you've added. Browsers warn on the first visit: compare the
+SHA-256 fingerprint they show with the one in Settings or the startup output before accepting. For a wider team, use a
+certificate your browsers already trust, so nobody gets used to clicking through warnings.
+
+Everyone signs in again after a restart. Back up `hounds.users.db`, and keep
+`hounds.users.db.key` (the key to stored SSH secrets) somewhere else. Storing SSH passwords or keys needs
+`python3 -m pip install cryptography`; everything else runs without it. Settings are read at start, and one exported in the shell wins over a saved one. To get back to a workbench if a
+service won't start: `HOUNDS_MODE=workbench python3 run.py`. Service mode uses the built-in server, not FastAPI or
+Flask, and one running console per `navi.db`.
 
 To install the optional frameworks yourself:
 
@@ -306,7 +366,7 @@ python3 run.py                    # server starts, prints a URL
 Then in the browser at `http://localhost:8000`:
 
 1. The hub (**Release the Hounds**) shows the pack's cards, and the header shows the
-   version — **v2.47.572** in this release; the middle number is the count of hounds the
+   version — **v3.47.577** in this release; the middle number is the count of hounds the
    server discovered (47). If the hub says "discovering agents…" forever, you're not on the
    served URL or you started `run.py` from the wrong folder.
 2. The header shows your asset count, and **doesn't** say "SAMPLE data" once

@@ -20,6 +20,12 @@ One place decides who may talk to the console, so the three servers can't drift:
   • Headers   X-Frame-Options SAMEORIGIN / CSP frame-ancestors 'self' / nosniff / no-referrer on every response.
   • Limits    request bodies are capped (MAX_BODY → 413); sockets time out.
 
+  • Proxies   a request with forwarding headers, or one that names a HOUNDS_ALLOWED_HOSTS host,
+              is never "this machine", even though a same-host proxy connects from 127.0.0.1
+              (client_peer). A workbench asks it for the token, or refuses it.
+  • Service   HOUNDS_MODE=service replaces the launch token with accounts and HTTPS —
+              core/service.py, core/accounts.py.
+
 Nothing here logs the token; it is printed exactly once, in the startup banner.
 """
 from core.errors import swallowed as _swallowed  # no silent excepts
@@ -100,6 +106,47 @@ def is_loopback_peer(addr) -> bool:
     return _is_loopback_ip(addr) if addr else False
 
 
+# Headers a reverse proxy adds. Their presence proves a request did NOT come straight from a local
+# browser. Their absence proves nothing (nginx adds none by default) — hence service mode's admin token.
+_FORWARD_HEADERS = ("Forwarded", "X-Forwarded-For", "X-Forwarded-Proto", "X-Forwarded-Host", "X-Forwarded-Server",
+                    "X-Real-IP", "Via", "CF-Connecting-IP", "True-Client-IP")
+
+
+def forwarded(get_header) -> bool:
+    return any(get_header(h) for h in _FORWARD_HEADERS)
+
+
+def _extra_hosts() -> set:
+    """Names in HOUNDS_ALLOWED_HOSTS that aren't this machine's loopback names."""
+    out = set()
+    for h in (os.environ.get("HOUNDS_ALLOWED_HOSTS") or "").split(","):
+        h = h.strip().strip("[]").lower().rstrip(".")
+        if h and not _is_loopback_ip(h):
+            out.add(h)
+    return out
+
+
+def client_peer(peer_addr, get_header):
+    """The peer to hand to core.gates: a loopback address ONLY for someone who may act as the local
+    operator. Every "is this machine" rule in the console goes through it."""
+    from core import service
+    if service.enabled():
+        who = service.identity(get_header, peer_addr)
+        if who and who["local"]:
+            return "127.0.0.1"
+        return "%s@%s" % ((who["username"], who["ip"]) if who else ("?", peer_addr))
+    if is_loopback_peer(peer_addr) and (forwarded(get_header) or split_host(get_header("Host")) in _extra_hosts()):
+        return "proxy@%s" % peer_addr
+    return peer_addr
+
+
+def require_builtin_server():
+    """app_fastapi / app_flask have no sign-in page or TLS: refuse to run a service on them."""
+    from core import service
+    if service.enabled():
+        raise SystemExit("Service mode runs on the built-in server only: python3 run.py")
+
+
 _HOSTS_CACHE = {"key": None, "set": frozenset()}
 
 
@@ -166,8 +213,8 @@ def token_required(peer_addr=None) -> bool:
     """A token is needed whenever someone other than this machine could be talking to us:
     the console is bound to a non-loopback address, or the peer itself isn't loopback
     (e.g. the server was started by hand with `uvicorn --host 0.0.0.0`)."""
-    if force_token() or not is_loopback_bind():
-        return True
+    if force_token() or not is_loopback_bind() or _extra_hosts():
+        return True      # a name for this console beyond localhost means someone else can reach it
     return bool(peer_addr) and not is_loopback_peer(peer_addr)
 
 
@@ -203,7 +250,10 @@ def cookie_header() -> str:
 def token_exchange(path, query):
     """GET /anything?token=<t>: returns (status, headers) — a redirect to the same URL minus
     the token, setting the session cookie — or None when the request carries no token.
-    A wrong token is a 403 (no cookie)."""
+    A wrong token is a 403 (no cookie). Service mode never takes a token from a URL."""
+    from core import service
+    if service.enabled():
+        return None
     qs = urllib.parse.parse_qs(query or "", keep_blank_values=True)
     if "token" not in qs:
         return None
@@ -270,10 +320,19 @@ def post_guard(get_header):
 
 def check(method, path, get_header, peer_addr=None):
     """Gate one request. Returns None when allowed, else (status, message)."""
+    if not (path or "").startswith("/"):
+        # "POST api/x/y" (no slash) isn't "/api/…" to the token check below, but the router takes it
+        return 400, "bad request path"
     if not host_ok(get_header("Host")):
         return 403, ("Host header not allowed. Open the console via localhost / 127.0.0.1, or add "
                      "this name to HOUNDS_ALLOWED_HOSTS and restart.")
+    from core import service
+    if service.enabled():
+        return service.check(method, path, get_header, peer_addr)
     is_api = (path or "").startswith("/api/") or path == "/api"
+    if is_api and forwarded(get_header) and not token_required(peer_addr):
+        return 403, ("this request came through a proxy, and a workbench only serves its own machine — "
+                     "run the console as a service (Settings → Where the console runs)")
     if is_api and token_required(peer_addr):
         if is_loopback_bind() and peer_addr and not is_loopback_peer(peer_addr):
             # bound to loopback but a non-loopback peer reached us (server launched by hand on

@@ -155,7 +155,9 @@ for h in ("evil.example", f"evil.example:{PORT}", f"127.0.0.1.nip.io:{PORT}", f"
 check(req("GET", "/", host="evil.example")[0] == 403, "GET / (static) with a foreign Host → 403")
 check(req("POST", "/api/settings/status", {}, host="evil.example")[0] == 403, "POST with a foreign Host → 403")
 os.environ["HOUNDS_ALLOWED_HOSTS"] = "hounds.lan, jump01"
-check(req("GET", "/api/health", host=f"hounds.lan:{PORT}")[0] == 200, "HOUNDS_ALLOWED_HOSTS adds hosts")
+check(req("GET", "/api/health", host=f"hounds.lan:{PORT}")[0] == 401, "HOUNDS_ALLOWED_HOSTS adds hosts, behind the token (573)")
+check(req("GET", "/api/health", host=f"hounds.lan:{PORT}", headers={security.TOKEN_HEADER: security.TOKEN})[0] == 200,
+      "…and the token opens it")
 os.environ.pop("HOUNDS_ALLOWED_HOSTS")
 check(req("GET", "/api/health", host=f"hounds.lan:{PORT}")[0] == 403, "…and only while it's set")
 
