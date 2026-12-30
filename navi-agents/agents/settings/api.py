@@ -103,7 +103,7 @@ _ENV_FIELDS = [
      "help": "What counts as the fix date for closed findings: fixed (fixed.last_fixed, default) or last_seen."},
     {"key": "NAVI_DB_PATH", "group": "data", "label": "navi.db path", "guarded": True,
      "help": "Absolute path to navi's database (must be an existing SQLite file). Blank = the "
-             "bundled sample. Changing it needs a local (loopback) browser and a confirmation."},
+             "bundled sample. Changing it asks you to confirm."},
     {"key": "NAVI_CWD", "group": "data", "label": "navi working dir", "env_only": True,
      "help": "Directory navi runs in (holds navi.db). Blank = auto-detected next to the db. "
              "Read-only here: set it in the environment / hounds.config.json and restart."},
@@ -168,6 +168,8 @@ def _sqlite_ok(path):
         return False, "must be an absolute path"
     if not os.path.isfile(path):
         return False, "no such file"
+    if os.path.exists(accounts.path()) and os.path.samefile(path, accounts.path()):
+        return False, "is the accounts database, not navi's"
     try:
         with open(path, "rb") as fh:
             head = fh.read(16)
@@ -207,6 +209,7 @@ def status(p):
             "navi_cwd": (cli_jobs._run_cwd() or ""),
             "write_gate_reason": navi_cli.write_gate_reason(),
             "db_path": db.db_path(),
+            "access": {"service": service.enabled(), "local": gates.client_is_loopback(), "manager": gates.is_manager()},
             "llm": dict(llm.config(), why=("" if llm.available() else llm.why_unavailable())),
             "usage": llm.usage(),
             "downloads": downloads.status(),
@@ -258,8 +261,9 @@ def set_env(p):
       • env_only fields (NAVI_BIN, NAVI_CWD) are never accepted over HTTP — a browser-set
         binary path / working dir is code execution;
       • guarded fields (the write / email / remote-exec gates, NAVI_DB_PATH) may be ENABLED or
-        changed only by a loopback caller with confirm === true (turning a gate OFF is always
-        allowed); NAVI_DB_PATH must name an existing SQLite file;
+        changed only with confirm === true by a loopback caller, or in service mode by an admin who
+        types their password again (turning a gate OFF is always allowed); remote execution stays off
+        in service mode; NAVI_DB_PATH must name an existing SQLite file, never the accounts;
       • changing the model endpoint or provider clears every stored model key that wasn't
         re-entered in the same request; the base URL must be http(s)."""
     changes = p.get("env") or {}
@@ -269,6 +273,11 @@ def set_env(p):
     applied, rejected, invalid, refused = [], [], {}, {}
     local = gates.client_is_loopback()
     ok_confirm = gates.confirmed(p)
+    # service mode, admin not at this machine: a borrowed session must not open a gate
+    ask_pw, pw_error = (not local and gates.is_manager()), None
+    if ask_pw and ok_confirm and p.get("password"):
+        pw_error = service.reauth(gates.current_user(), p.get("password"))
+        ask_pw = pw_error is not None
     for k, v in changes.items():
         f = keys.get(k)
         if not f:
@@ -295,15 +304,18 @@ def set_env(p):
         if f.get("guarded") and v != cur_raw:
             lowering = bool(f.get("bool")) and not navi_cli._truthy(v)
             if not lowering:
-                if not local:
+                if not local and not gates.is_manager():
                     refused[k] = (f"{k} can only be changed from this machine (a loopback browser) — "
                                   "or set it in the environment / hounds.config.json and restart.")
+                    continue
+                if k == "NAVI_REMOTE_CODE_EXECUTION" and service.enabled():
+                    refused[k] = "Remote execution is off in service mode."
                     continue
                 if not ok_confirm:
                     refused[k] = f"{k} needs an explicit confirmation (confirm: true) to change."
                     continue
-                if k == "NAVI_REMOTE_CODE_EXECUTION" and service.enabled():
-                    refused[k] = "Remote execution is off in service mode."
+                if ask_pw:
+                    refused[k] = pw_error or f"{k} needs your password to change."
                     continue
                 if k == "NAVI_DB_PATH" and v:
                     good, why = _sqlite_ok(v)
@@ -400,6 +412,7 @@ def set_env(p):
     if refused:
         body["refused"] = refused
         body["needs_confirm"] = [k for k, why in refused.items() if "confirm" in why]
+        body["needs_password"] = bool(ask_pw and body["needs_confirm"])
         body["warning"] = ((body.get("warning") + " ") if body.get("warning") else "") + \
             "Not saved: " + " ".join(refused.values())
     if cleared:
@@ -438,13 +451,12 @@ def navi_rebuild(p):
     """🧹 Rebuild navi.db: DROP + re-create assets and/or vulns, then pull N days fresh
     (`navi config update full|assets|vulns -rebuild --days N`). Wipes local navi.db rows
     only — nothing in Tenable changes — but it's destructive locally and every hound reads
-    those tables, so it needs confirm === true AND a browser on this machine (loopback)."""
+    those tables, so it needs confirm === true AND a manager (core.gates.is_manager)."""
     if not gates.confirmed(p):
         return {"ok": False, "needs_confirm": True,
                 "error": "Rebuilding drops navi.db's assets/vulns tables — send confirm: true"}, 400
-    if not gates.client_is_loopback():
-        return {"ok": False, "error": "A navi.db rebuild can only be started from this machine "
-                "(a loopback browser)."}, 403
+    if not gates.is_manager():
+        return {"ok": False, "error": gates.managers_only("rebuild navi.db")}, 403
     r = cli_jobs.start_rebuild(p.get("tables", "both"), p.get("days", 90), bool(p.get("derived", True)),
                                hx=gates.flag(p, "hx_optimize"))
     return (r, 200) if r.get("ok") else (r, 400)
@@ -461,12 +473,12 @@ def hx_status(p):
 def hx_optimize_run(p):
     """Build the Hounds' indexes on navi.db + ANALYZE + 'unordered' (a separate write
     connection). Takes navi.db's write lock for up to ~1–1.7 h at 420M vulns, so: confirm ===
-    true AND a browser on this machine; refused while a navi job runs or on low disk."""
+    true AND a manager (core.gates.is_manager); refused while a navi job runs or on low disk."""
     if not gates.confirmed(p):
         return {"ok": False, "needs_confirm": True,
                 "error": "Optimize writes indexes into navi.db and holds its write lock — send confirm: true"}, 400
-    if not gates.client_is_loopback():
-        return {"ok": False, "error": "Optimize can only be started from this machine (a loopback browser)."}, 403
+    if not gates.is_manager():
+        return {"ok": False, "error": gates.managers_only("start Optimize")}, 403
     r = hx_optimize.run()
     return (r, 200) if r.get("ok") else (r, 409)
 
@@ -474,8 +486,8 @@ def hx_optimize_run(p):
 def hx_cancel(p):
     """Stop ⚡ Optimize: the index being built is rolled back, the ones before it are kept,
     and 'unordered' is still applied to any finished vulns index."""
-    if not gates.client_is_loopback():
-        return {"ok": False, "error": "Only a loopback browser can cancel Optimize."}, 403
+    if not gates.is_manager():
+        return {"ok": False, "error": gates.managers_only("cancel Optimize")}, 403
     r = cli_jobs.cancel(p.get("job_id"))
     return (r, 200) if r.get("ok") else (r, 400)
 
@@ -554,17 +566,17 @@ def threat_refresh(p):
 
 
 def _threat_edit(p, what):
-    if not gates.client_is_loopback():
-        return {"ok": False, "error": f"{what} can only be done from this machine (a loopback browser)."}, 403
+    if not gates.is_manager():
+        return {"ok": False, "error": gates.managers_only(what)}, 403
     if not gates.confirmed(p):
-        return {"ok": False, "needs_confirm": True, "error": f"{what} changes every specialist's threat data — send confirm: true"}, 400
+        return {"ok": False, "needs_confirm": True, "error": f"to {what} changes every specialist's threat data — send confirm: true"}, 400
     return None
 
 
 def threat_upload(p):
     """Offline refresh: CISA's KEV JSON or a Mappings Explorer KEV JSON, told apart by content."""
     from core import kev, mitre
-    bad = _threat_edit(p, "Uploading threat data")
+    bad = _threat_edit(p, "upload threat data")
     if bad:
         return bad
     text = str(p.get("text") or "")
@@ -592,7 +604,7 @@ def threat_upload(p):
 def threat_reset(p):
     """Back to the data this build ships with."""
     from core import kev
-    bad = _threat_edit(p, "Resetting threat data")
+    bad = _threat_edit(p, "reset threat data")
     if bad:
         return bad
     gone = threatdata.reset()

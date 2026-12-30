@@ -43,6 +43,19 @@ def reset_client(tok):
         _swallowed(_e)
 
 
+def is_manager() -> bool:
+    """May this caller run the console's own upkeep: Optimize, rebuild, the release schedule, threat
+    data? A workbench: a browser on this machine (there's no sign-in, so that's the only proof).
+    A service: any signed-in admin, from anywhere — the account is the proof, and it's audited."""
+    u = current_user()
+    return (u.get("role") == "admin") if u else client_is_loopback()
+
+
+def managers_only(what) -> str:
+    """The refusal to show when is_manager() is False."""
+    return ("only an admin can %s" if current_user() else "%s only works in a browser on this machine") % what
+
+
 def client_is_loopback() -> bool:
     c = _CLIENT.get()
     if not c or not c.get("http"):

@@ -105,6 +105,9 @@ accounts and settings.
 4. Restart the console, open it with `https://`, sign in and choose your own password.
 5. Add people under **👤 (your name) → Accounts**. Each gets a temporary password to change at the first sign-in.
 
+**On AWS:** [deploy/aws](../deploy/aws/README.md) sets up a server for a test from one CloudFormation template, step by
+step for someone new to AWS.
+
 Without a browser, use the environment or `.env`, then make the first account before the first start:
 
 ```
@@ -366,7 +369,7 @@ python3 run.py                    # server starts, prints a URL
 Then in the browser at `http://localhost:8000`:
 
 1. The hub (**Release the Hounds**) shows the pack's cards, and the header shows the
-   version — **v3.47.577** in this release; the middle number is the count of hounds the
+   version — **v3.47.579** in this release; the middle number is the count of hounds the
    server discovered (47). If the hub says "discovering agents…" forever, you're not on the
    served URL or you started `run.py` from the wrong folder.
 2. The header shows your asset count, and **doesn't** say "SAMPLE data" once

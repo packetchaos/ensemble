@@ -286,6 +286,13 @@ def _resume_schedules():
                 time.strftime("%a %H:%M", time.localtime(t)) if t else "—"))
     except Exception as e:                              # never block the server from starting
         print("  (release schedule not resumed: %s)" % e)
+    try:
+        from core import contract
+        r = contract.resume()
+        if r.get("running"):
+            print("  Automation Station: contract '%s' is armed again after the restart" % r.get("name"))
+    except Exception as e:
+        print("  WARNING: the armed contract was not resumed: %s" % e)
 
 
 def _serve(srv):

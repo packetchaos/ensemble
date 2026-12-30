@@ -570,6 +570,24 @@ def _change_password(body, ip, peer, get_header):
     return (200, {"ok": True}, {"Set-Cookie": _cookie(_new_session(who["id"], ver), COOKIE_DAYS * 86400, get_header)})
 
 
+def reauth(user, password):
+    """The signed-in person types their password again before a sensitive change. None = right."""
+    from core import accounts
+    name, ip = user["username"], user["ip"]
+    if _wait_s(name, ip):
+        return "Too many wrong passwords. Wait a few minutes, then try again."
+    try:
+        u = accounts.verify(name, password)
+    except accounts.AccountError as e:
+        return str(e)
+    if u and u["id"] == user["id"]:
+        _FAILS.pop((name, ip), None)
+        return None
+    _failed(name, ip)
+    accounts.audit("password.check", name, user["role"], ip, ok=False)
+    return "That password isn't right."
+
+
 def _cookie(value, age, get_header):
     secure = "; Secure" if tls_on() or _proto(get_header) == "https" else ""
     return "%s=%s; Max-Age=%d; HttpOnly; SameSite=Strict; Path=/%s" % (COOKIE, value, age, secure)
@@ -606,6 +624,9 @@ async function send(f,url,body,ok){var b=f.querySelector('button');b.disabled=tr
 try{var r=await fetch(url,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});var o=await r.json();
 if(o.ok)ok(o);else $('e').textContent=o.error||'That did not work. Try again.';}
 catch(x){$('e').textContent='The console did not answer. Try again.';}b.disabled=false;}
+// SameSite=Strict: a link from an email or chat arrives here without the cookie, even when signed in
+if(document.documentElement.dataset.step==='in'&&!sessionStorage.getItem('ens-retry'))fetch('/api/health').then(function(r){
+if(r.ok){sessionStorage.setItem('ens-retry','1');location.reload();}}).catch(function(){});
 $('in').onsubmit=function(ev){ev.preventDefault();send(this,'/auth/login',{username:$('u').value,password:$('p').value},function(o){
 if(!o.must_change){location.reload();return;}document.documentElement.dataset.step='new';$('c').value=$('p').value;$('n').focus();});};
 $('new').onsubmit=function(ev){ev.preventDefault();if($('n').value!==$('r').value){$('e').textContent='The two new passwords are different.';return;}

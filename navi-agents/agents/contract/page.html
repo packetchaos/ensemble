@@ -47,7 +47,8 @@
       <input type="file" id="csvFile" accept=".csv,text/csv" style="display:none">
       <button class="btn run sm" id="planBtn" data-run title="Plan only — previews what the contract would do; nothing is written">▶ Run</button>
       <button class="btn sm" id="runBtn">⚡ Execute one cycle now</button>
-      <button class="btn sm" id="armBtn" style="margin-left:auto"></button>
+      <label class="sub" style="margin-left:auto;display:inline-flex;gap:6px;align-items:center" title="Off: a restart disarms the contract. On: it is armed again when the server starts, and tags on schedule without anyone confirming."><input type="checkbox" id="armKeep"> Resume after a restart</label>
+      <button class="btn sm" id="armBtn"></button>
     </div>
     <div class="toolbar">
       <button class="btn ghost sm" id="exportJson">⬇ Export JSON</button>
@@ -235,7 +236,8 @@ function renderRemoval(){ const r=C.removal||{enabled:false,tags:[],pause_minute
 }
 async function push(){ const o=await API.post('set',{contract:gather()});
   if(o&&o.ok===false){ flash('flash','✗ '+esc(o.error||'could not save the contract'),'crit'); return false; } return true; }
-function renderArm(){ const b=document.getElementById('armBadge'), btn=document.getElementById('armBtn');
+function renderArm(){ const b=document.getElementById('armBadge'), btn=document.getElementById('armBtn'), kp=document.getElementById('armKeep');
+  kp.disabled=!!C.armed; if(C.armed) kp.checked=!!window.__ARM_KEEP;      // chosen when arming; disarm to change it
   if(C.armed){ b.className='badge armed'; b.textContent='● ARMED — autonomous'; btn.textContent='■ Disarm'; btn.className='btn ghost sm'; }
   else { b.className='badge disarmed'; b.textContent='○ Disarmed — plan only'; btn.textContent='⚡ Arm contract'; btn.className='btn run sm'; } }
 function renderAgents(){ document.getElementById('agents').innerHTML=AGENTS.map(([id,nm,desc,needs,prompt])=>{const a=C.agents[id]||{enabled:!needs,logic:''};
@@ -260,7 +262,7 @@ function renderForm(){ document.getElementById('hours').value=C.schedule_hours; 
   document.getElementById('protectAcrChk').checked=(C.protect_acr===true);
   renderAgents(); renderAcr(); renderRemoval(); renderNotify(); renderArm();
   document.getElementById('kpi').innerHTML=`<div class="k"><div class="v">${AGENTS.filter(([id])=>C.agents[id]&&C.agents[id].enabled).length}</div><div class="l">agents enabled</div></div><div class="k"><div class="v">${esc(String(C.defaults.top_n))}</div><div class="l">default top-N (risk)</div></div><div class="k"><div class="v">${esc(String(C.schedule_hours))}h</div><div class="l">cadence</div></div><div class="k"><div class="v" style="color:${WRITES?'var(--ok)':'var(--mut)'}">${WRITES?'on':'gated'}</div><div class="l">writes</div></div>`; }
-async function refresh(){ const o=await API.post('get'); C=o.contract; WRITES=o.writes_enabled;
+async function refresh(){ const o=await API.post('get'); C=o.contract; WRITES=o.writes_enabled; window.__ARM_KEEP=!!o.keep;
   if(Array.isArray(o.taggers)&&o.taggers.length) AGENTS=o.taggers.map(t=>[t.id,t.label||t.id,t.desc||'',!!t.needs_input,!!t.prompt_driven]);
   if(o.excluded&&typeof o.excluded==='object') EXCLUDED=o.excluded;
   renderForm(); renderLoop(o.scheduler); }
@@ -321,8 +323,9 @@ document.getElementById('armBtn').onclick=async()=>{
       let o; try{ o=await API.post('disarm'); }catch(e){ o={ok:false,error:e.message}; }
       flash('flash', (o&&o.ok)?'○ Disarmed — planning only.':('✗ '+esc((o&&(o.error||o.message))||'disarm failed')), (o&&o.ok)?'warn':'crit');
     } else {
-      if(!confirm(WRITES?'Arm the contract? The autonomous loop starts now and applies the plan every '+C.schedule_hours+'h (live tag writes).':'Writes are gated (NAVI_ALLOW_WRITES not set), so armed cycles will be planned but not executed. Arm anyway?')){ btn.disabled=false; btn.textContent=lbl; return; }
-      let o; try{ o=await API.post('arm',{confirm:true}); }catch(e){ o={ok:false,error:e.message}; }
+      const keep=document.getElementById('armKeep').checked;
+      if(!confirm(WRITES?'Arm the contract? The autonomous loop starts now and applies the plan every '+C.schedule_hours+'h (live tag writes).'+(keep?' It also starts again by itself after a server restart.':' A server restart disarms it.'):'Writes are gated (NAVI_ALLOW_WRITES not set), so armed cycles will be planned but not executed. Arm anyway?')){ btn.disabled=false; btn.textContent=lbl; return; }
+      let o; try{ o=await API.post('arm',{confirm:true, keep}); }catch(e){ o={ok:false,error:e.message}; }
       if(o&&o.ok) flash('flash','● Armed — the autonomous loop is running'+(o.writes_enabled?'':' (writes gated — it will plan but not execute until NAVI_ALLOW_WRITES=1)')+'.','ok');
       else flash('flash','✗ Arm failed: '+esc((o&&(o.error||o.message))||'unknown error'),'crit');
     }

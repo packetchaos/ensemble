@@ -158,7 +158,7 @@
   <!-- SAFETY GATES -->
   <section class="card" id="secEnv" data-g="safety">
     <div class="toolbar"><div><h2 style="margin:0">🔐 What the console may do</h2>
-      <p class="sub" style="margin:2px 0 0">Every write is off until you turn it on here. 🔒 Turning a gate on asks you to confirm and only works from this machine; turning one off always works.</p></div>
+      <p class="sub" style="margin:2px 0 0">Every write is off until you turn it on here. 🔒 Turning a gate on asks you to confirm<span id="gateWho"></span>; turning one off always works.</p></div>
       <button class="btn run" id="saveEnv" style="margin-left:auto">💾 Save</button></div>
     <div class="statline" id="statChips"></div>
     <div class="envgrid" id="envGrid"></div>
@@ -374,6 +374,7 @@ function renderStat(){
     + ((s.other_users||[]).length && !s.token_required ? '<span class="chip" title="Other accounts logged in to this machine can reach a loopback console. Set HOUNDS_REQUIRE_TOKEN=1 and restart to require the access token here too." style="border-color:var(--cx-e7c66b);color:var(--cx-e7c66b)">⚠ Shared machine: '+esc(s.other_users.slice(0,3).join(', '))+(s.other_users.length>3?' +'+(s.other_users.length-3):'')+' logged in — no token required</span>' : '')
     + chip('navi CLI', s.navi_available, s.navi_available?(s.navi_path||'found'):'not found')
     + (s.navi_available?'':' <span class="chip" style="border-color:var(--cx-e7c66b);color:var(--cx-e7c66b)">'+esc(s.write_gate_reason||'')+'</span>');
+  { const g=document.getElementById('gateWho'); if(g) g.textContent=guardWho(); }
   renderCrown(); renderSlaClock(); renderIntentStatus();
 }
 function renderEnv(){
@@ -395,7 +396,7 @@ function renderEnv(){
     const shellNote = (STAT.config&&STAT.config.shell_keys||[]).includes(f.key)
       ? ' <b style="color:var(--cx-e7c66b)">Exported in the server\'s shell — that value wins again on restart.</b>' : '';
     const roNote = f.env_only ? ' <b style="color:var(--cx-e7c66b)">Read-only here — set in the environment / hounds.config.json and restart.</b>' : '';
-    const guardNote = f.guarded ? ' <span class="sub">🔒 Turning this on / changing it asks you to confirm (and only works from this machine).</span>' : '';
+    const guardNote = f.guarded ? ' <span class="sub">🔒 Turning this on / changing it asks you to confirm'+guardWho()+'.</span>' : '';
     const keyNote = (f.key==='NAVI_LLM_BASE_URL'||f.key==='NAVI_LLM_PROVIDER') ? ' <b style="color:var(--cx-e7c66b)">Changing the endpoint/provider clears the stored model API key(s) unless you re-enter the key in the same save.</b>' : '';
     return '<div class="envf"><label class="lbl">'+esc(f.label)+srcBadge(f.source)+'</label>'+input+'<p class="help">'+f.help+shellNote+roNote+guardNote+keyNote+'</p></div>';
   }).join(''); });
@@ -504,14 +505,24 @@ function renderDl(){
 /* set_env with the guarded-field round-trip: the server lists what needs an explicit
    confirmation in needs_confirm (a gate turned ON, NAVI_DB_PATH changed); we name exactly
    what changes and resend with confirm:true (JSON boolean). Turning a gate OFF needs none. */
+// who may open a gate: a workbench → this machine; a service → an admin, who types their password again elsewhere
+function guardWho(){ const a=(STAT&&STAT.access)||{}; return !a.service?' and only works from this machine':a.local?'':a.manager?' with your password':' and needs an admin'; }
+function askPassword(lines){ return new Promise(done=>{
+  const d=document.createElement('dialog'); d.style.cssText='border:1px solid var(--line);border-radius:12px;background:var(--panel);color:var(--ink);padding:20px;width:min(460px,calc(100vw - 32px))';
+  d.innerHTML='<form method="dialog"><h2 style="margin:0 0 6px;font-size:17px">Confirm with your password</h2><p class="sub" style="margin:0 0 10px">This turns on real writes or sends, or changes what the console reads:</p><pre style="white-space:pre-wrap;word-break:break-word;font-size:12px;margin:0 0 12px">'+esc(lines.join('\n'))
+    +'</pre><label class="lbl" for="gpw">Your password</label><input class="fld" id="gpw" type="password" autocomplete="current-password" required style="width:100%;box-sizing:border-box"><div style="display:flex;gap:8px;justify-content:flex-end;margin-top:14px"><button class="btn ghost" type="button" id="gpx">Cancel</button><button class="btn run" value="ok">Apply</button></div></form>';
+  document.body.appendChild(d); const pw=d.querySelector('#gpw'); d.querySelector('#gpx').onclick=()=>d.close('');
+  d.onclose=()=>{ const v=d.returnValue==='ok'?pw.value:null; d.remove(); done(v); }; d.showModal(); pw.focus(); }); }
 async function postEnv(env){
   let o; try{ o=await API.post('set_env',{env}); }catch(e){ return {ok:false,error:e.message}; }
   const need=(o&&Array.isArray(o.needs_confirm))?o.needs_confirm.filter(k=>Object.prototype.hasOwnProperty.call(env,k)):[];
   if(!need.length) return o;
   const lines=need.map(k=>{ const v=String(env[k]==null?'':env[k]); return '• '+k+' → '+(v===''?'(cleared)':v.slice(0,200)); });
-  if(!confirm('Confirm this security-sensitive change?\n\n'+lines.join('\n')+'\n\nThis turns on real writes / sends or switches the database the console reads.')) return o;
+  let password=null;
+  if(o.needs_password){ password=await askPassword(lines); if(password==null) return o; }
+  else if(!confirm('Confirm this security-sensitive change?\n\n'+lines.join('\n')+'\n\nThis turns on real writes / sends or switches the database the console reads.')) return o;
   const env2={}; need.forEach(k=>{ env2[k]=env[k]; });
-  let o2; try{ o2=await API.post('set_env',{env:env2, confirm:true}); }catch(e){ return {ok:false,error:e.message}; }
+  let o2; try{ o2=await API.post('set_env',Object.assign({env:env2, confirm:true},password?{password}:{})); }catch(e){ return {ok:false,error:e.message}; }
   if(o2&&o2.ok){ o2.applied=[...new Set([...(o.applied||[]),...(o2.applied||[])])];
     const w=[o.warning&&!/needs an explicit confirmation/.test(o.warning)?o.warning:'', o2.warning||''].filter(Boolean).join(' ');
     if(w) o2.warning=w; else delete o2.warning;

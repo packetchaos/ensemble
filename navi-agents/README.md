@@ -48,7 +48,7 @@ run and starts the zero-dependency stdlib server — the reference server, whate
 (build 529). `python3 run.py fastapi` / `flask` remain opt-in alternatives behind the same
 security policy.
 
-The header shows the version, e.g. **v3.47.577** — `MAJOR.<specialists>.<build>`, where the middle
+The header shows the version, e.g. **v3.47.579** — `MAJOR.<specialists>.<build>`, where the middle
 number is the count of specialists the server discovered (`core/version.py`).
 
 **Point at your real tenant** (live data + tagging):
@@ -412,7 +412,7 @@ header can't be detected, so don't put a proxy in front of a workbench: use serv
 | **Sessions** | a random id in an `HttpOnly; Secure; SameSite=Strict` cookie, never the password. Sign-out, 12 idle hours, 7 days, a new password or role, disabling the account or a restart ends it |
 | **Viewer** | read-only: no tags, ACR, mail, scans, syncs, settings, dashboard edits or job control, no AI prompt log, command history or remediation plans (`core.launcher.viewer_refusal`) |
 | **Operator** | also the actions that change things, from any machine. The write gates and confirmations still apply. `HOUNDS_REMOTE_WRITES` is ignored |
-| **Admin** | also accounts and settings. Opening a write gate, changing `NAVI_DB_PATH` or how the console runs still needs a direct connection from the console's own machine |
+| **Admin** | also accounts, settings and upkeep (⚡ Optimize, table rebuilds, threat data, the release schedule), from anywhere. Opening a write gate or changing `NAVI_DB_PATH` or the model endpoint asks for their password again, except on the console's own machine. Changing how the console runs works only there |
 | **Audit log** | sign-ins, account changes and every action that changes something: who, from where, what, and whether it worked. Newest 200,000 entries; admins read and export it on the Accounts page |
 | **SSH identities** | each operator or admin can store an SSH username, password, key and passphrase for Remote Remediation later. **Nothing uses them yet.** Secrets are AES-256-GCM encrypted (needs `pip install cryptography`) with a key in `hounds.users.db.key`, and no page or API returns them. An admin can remove someone's but not set or read them. Whoever can read both files on the server can decrypt them |
 | **HTTPS** | always (TLS 1.2+): your certificate, or a proxy named in `HOUNDS_TRUSTED_PROXY` that sends `X-Forwarded-Proto: https`. With neither, the console makes its own self-signed certificate in `hounds.tls/` (key 0600, git-ignored; never shipped, so no two installs share a key) and prints its fingerprint |

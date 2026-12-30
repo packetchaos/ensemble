@@ -26,8 +26,10 @@ app = Flask(__name__, static_folder=None)
 try:                                    # AI Contract ▸ Release the Hounds: resume the daily schedule
     from core import release_pipeline as _rp
     _rp.resume()
+    from core import contract as _ct
+    _ct.resume()
 except Exception as _e:                 # pragma: no cover — never block startup
-    print("release schedule not resumed: %s" % _e)
+    print("schedules not resumed: %s" % _e)
 app.config["MAX_CONTENT_LENGTH"] = security.MAX_BODY      # → 413
 
 

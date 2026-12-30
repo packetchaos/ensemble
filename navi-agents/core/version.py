@@ -8,7 +8,7 @@ Scheme: ``<major>.<number of agents>.<build>``
 Bump ``BUILD`` each time we cut a change/release.
 """
 MAJOR = 3
-BUILD = 577
+BUILD = 579
 
 # Fallback used only if discovery can't run (keeps the string well-formed).
 _AGENTS_FALLBACK = 40

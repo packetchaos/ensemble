@@ -401,9 +401,11 @@ def _after_sync(job):
 
 
 def _loopback():
+    """May this job start a follow-up Optimize? Local, or a signed-in account that may sync."""
     try:
         from core import gates
-        return bool(gates.client_is_loopback())
+        u = gates.current_user()
+        return u["role"] in ("operator", "admin") if u else bool(gates.client_is_loopback())
     except Exception:
         return False
 
@@ -430,7 +432,7 @@ def _refresh_summaries(job):
             # from a remote browser doesn't get to start it implicitly
             with _LOCK:
                 _add(job, "Specialists: the summary tables are now stale — run ⚡ Optimize in "
-                                    "Settings (from this machine) to refresh them; specialists use the "
+                                    "Settings to refresh them; specialists use the "
                                     "slower path until then.")
             return
 

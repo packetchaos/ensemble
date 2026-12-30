@@ -8,7 +8,7 @@ AGENT = ContractAgent()
 
 def get(p):
     return {"ok": True, "agent": AGENT.meta(), "contract": contract.current(),
-            "scheduler": contract.scheduler_status(), "saved": contract.list_saved(),
+            "keep": contract.kept(), "scheduler": contract.scheduler_status(), "saved": contract.list_saved(),
             "taggers": contract.taggers_info(), "excluded": contract.AGENT_EXCLUDED,
             "writes_enabled": navi_cli.writes_enabled()}, 200
 
@@ -18,7 +18,9 @@ def set_(p):
     err = contract.acr_rule_errors(doc)
     if err:                          # e.g. score 9.5 — navi int()s the score; refuse, don't truncate
         return {"ok": False, "error": err}, 400
-    return {"ok": True, "contract": contract.set_contract(doc)}, 200
+    c = contract.set_contract(doc)
+    contract.keep_current()
+    return {"ok": True, "contract": c}, 200
 
 
 def build_from_log(p):
@@ -70,7 +72,8 @@ def arm(p):
     c = contract.current(); c["armed"] = True
     contract.set_contract(c)
     contract.scheduler_start()
-    return {"ok": True, "armed": True, "scheduler": contract.scheduler_status(),
+    contract.keep(gates.flag(p, "keep"), (gates.current_user() or {}).get("username") or "")
+    return {"ok": True, "armed": True, "keep": contract.kept(), "scheduler": contract.scheduler_status(),
             "writes_enabled": navi_cli.writes_enabled()}, 200
 
 
@@ -78,6 +81,7 @@ def disarm(p):
     c = contract.current(); c["armed"] = False
     contract.set_contract(c)
     contract.scheduler_stop()
+    contract.keep(False)
     return {"ok": True, "armed": False, "scheduler": contract.scheduler_status()}, 200
 
 
@@ -87,7 +91,9 @@ def save(p):
 
 def load(p):
     try:
-        return {"ok": True, "contract": contract.load(p.get("name", ""))}, 200
+        c = contract.load(p.get("name", ""))
+        contract.keep_current()
+        return {"ok": True, "contract": c}, 200
     except Exception as e:
         return {"ok": False, "error": str(e)}, 200
 
@@ -124,14 +130,13 @@ def release_get(p):
 def _local_confirmed(p, what):
     if not confirmed(p):
         return {"ok": False, "needs_confirm": True, "error": _NEED % what}, 400
-    if not gates.client_is_loopback():
-        return {"ok": False, "error": "Only a browser on this machine can %s (it runs ⚡ Optimize, "
-                                      "which writes navi.db)." % what.split(" — ")[0]}, 403
+    if not gates.is_manager():
+        return {"ok": False, "error": gates.managers_only("run or schedule the release pipeline")}, 403
     return None
 
 
 def release_save(p):
-    """Save the release schedule. Turning it on (or keeping it on) needs confirm + this machine;
+    """Save the release schedule. Turning it on (or keeping it on) needs confirm + a manager (core.gates.is_manager);
     turning it off is always allowed."""
     cfg = release_pipeline.normalize(p.get("config") or {})
     if cfg["enabled"]:

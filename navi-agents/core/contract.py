@@ -1540,6 +1540,56 @@ def scheduler_stop() -> dict:
     return {"ok": True, "running": False}
 
 
+# ── resume after a restart — opt-in, chosen when arming ─────────────────────────────────
+# Arming lives in memory, so a restart disarms. With "keep" the armed contract is written next to the
+# release schedule and resume() brings it back: the same contract, the same write gates.
+_KEEP = {"on": False, "by": ""}
+
+
+def _keep_path():
+    from core import snapcache
+    return os.path.join(snapcache.CACHE_DIR, "contract_armed.json")
+
+
+def kept() -> bool:
+    return _KEEP["on"]
+
+
+def keep(on, by=""):
+    _KEEP.update(on=bool(on), by=str(by))
+    keep_current()
+
+
+def keep_current():
+    """After every change to the contract: the file is the armed contract, or it isn't there."""
+    p = _keep_path()
+    if _KEEP["on"] and _CURRENT.get("armed"):
+        os.makedirs(os.path.dirname(p), exist_ok=True)
+        with _popen(p + ".tmp", "w", encoding="utf-8") as f:
+            json.dump({"by": _KEEP["by"], "contract": _CURRENT}, f)
+        os.replace(p + ".tmp", p)
+        return
+    _KEEP["on"] = False
+    if os.path.exists(p):
+        os.remove(p)
+
+
+def resume() -> dict:
+    """Server start: arm the kept contract again. The first cycle runs after its usual interval."""
+    try:
+        with open(_keep_path(), encoding="utf-8") as f:
+            d = json.load(f)
+        doc = dict(d["contract"], armed=True)
+    except FileNotFoundError:
+        return {"running": False}
+    set_contract(doc)
+    _KEEP.update(on=True, by=str(d.get("by") or ""))
+    from core import accounts, service
+    if service.enabled():
+        accounts.audit("contract.resumed", _KEEP["by"] or "?", ip="restart", detail={"name": _CURRENT.get("name")})
+    return dict(scheduler_start(), name=_CURRENT.get("name"))
+
+
 def scheduler_status() -> dict:
     running = bool(_SCHED["thread"] and _SCHED["thread"].is_alive())
     return {"running": running, "next_run": _SCHED["next_run"],

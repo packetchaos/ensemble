@@ -25,8 +25,10 @@ app = FastAPI(title="Navi Agents", version="2.0.0")
 try:                                    # AI Contract ▸ Release the Hounds: resume the daily schedule
     from core import release_pipeline as _rp
     _rp.resume()
+    from core import contract as _ct
+    _ct.resume()
 except Exception as _e:                 # pragma: no cover — never block startup
-    print("release schedule not resumed: %s" % _e)
+    print("schedules not resumed: %s" % _e)
 
 
 def _harden(resp):
