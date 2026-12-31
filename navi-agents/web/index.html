@@ -87,7 +87,7 @@
 <body>
 <div class="wrap">
   <header class="top">
-    <div class="logo"><span class="hcrest brand" role="img" aria-label="navi Ensemble"></span></div>
+    <a href="/" class="logo" title="Home: Ensemble Report"><span class="hcrest brand" role="img" aria-label="navi Ensemble"></span></a>
     <h1>navi Ensemble <small>NAVI AGENT COMMAND CENTER · HITL</small></h1>
     <div class="meta" id="meta"><span class="chip">loading…</span></div>
   </header>
@@ -527,7 +527,7 @@ async function askAgent(){
   if(!AGENTS.length){ document.getElementById('grid').innerHTML='<div class="agent"><div class="ds">No agent modules found in <span class="mono">agents/</span>. Start the launcher from the repo root that contains <span class="mono">agents/</span> and <span class="mono">app_fastapi.py</span>.</div></div>'; return; }
   render();
   lastRuns(); relPoll();      // a release still running (or just finished) shows its progress
-  // /?release=1 (Ensemble Report's "Run the Ensemble" button) opens the Release dialog — the
+  // /run?release=1 (Ensemble Report's "Run the Ensemble" button) opens the Release dialog — the
   // button's own handler: a plan + Continue/Cancel (or the progress strip if one is running)
   try{ if(new URLSearchParams(location.search).get('release')==='1'){ history.replaceState(null,'',location.pathname); document.getElementById('relBtn').click(); } }catch(e){}
   document.getElementById('filter').addEventListener('input',applyFilter);

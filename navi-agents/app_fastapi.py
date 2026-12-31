@@ -7,7 +7,7 @@ from core.errors import swallowed as _swallowed  # no silent excepts
 import os
 
 from fastapi import FastAPI, Request
-from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse
+from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 
 from core import security
@@ -172,6 +172,12 @@ async def act(agent_id: str, action: str, request: Request):
 
 
 @app.get("/")
+def home(request: Request):
+    return RedirectResponse(launcher.home(request.url.query), status_code=302)
+
+
+@app.get("/run")
+@app.get("/index.html")
 def index():
     return FileResponse(os.path.join(WEB, "index.html"))
 

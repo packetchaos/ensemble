@@ -203,6 +203,11 @@ def clear_cache():
     _CACHE.clear()
 
 
+def home(query="") -> str:
+    """Where `/` goes: the Ensemble Report. /?release=1 is the old address of the Run the Ensemble dialog."""
+    return "/run?release=1" if "release=1" in (query or "").split("&") else "/agents/insights/page.html"
+
+
 def registry() -> dict:
     return discovery.registry(RECORDS)
 

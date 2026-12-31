@@ -224,7 +224,7 @@ function tally(rows){ const n={}; rows.forEach(c=>{ n[c.status]=(n[c.status]||0)
   return Object.keys(n).map(k=>`${n[k]} ${esc(SL[k]||k)}`).join(' · '); }
 function renderFresh(){
   const f=$('fresh'), R=D.release||{}, C=(D.coverage||[]).filter(c=>c.kind!=='live');
-  const again='<a class="btn sm" href="/?release=1">Release again</a>';
+  const again='<a class="btn sm" href="/run?release=1">Release again</a>';
   if(D.running){ const it=(D.progress&&D.progress.items)||[], todo=it.filter(i=>i.status!=='skipped'), fin=todo.filter(i=>/^(done|error|cancelled)$/.test(i.status)), cur=it.find(i=>i.status==='running');
     f.className='fresh run'; f.innerHTML=`<span class="spin"></span><span>Releasing the specialists… <b>${fin.length} / ${todo.length}</b>${cur?' · '+esc(cur.label)+' running':''} — this page refreshes when the Ensemble is back.</span><span class="sp"></span>`+
       dots(it.map(i=>({agent:i.agent,label:i.label,status:i.status,href:P(i.agent)}))); return; }
@@ -308,7 +308,7 @@ function renderNone(){
   $('story').textContent='Ensemble Report is built from the Ensemble\'s released results — it never re-computes a specialist itself.';
   $('board').innerHTML=`<section class="card"><div class="cta"><div style="flex:1;min-width:min(240px,100%)"><h3 class="ct" style="font-size:17px">The Ensemble hasn't been released on this navi.db yet</h3>
     <p class="sub" style="margin:4px 0 0">Run the Ensemble runs every specialist once (reads only — nothing is tagged, applied or sent${est?', about '+esc(Math.round(est))+' s last time':''}) and saves each result; this page then rolls them up into one story.${n?' <b>'+n+'</b> specialist'+(n>1?'s have':' has')+' a cached run already — you can also summarise just those.':''}</p></div>
-    <a class="relbtn" href="/?release=1">Run the Ensemble</a>${n?'<button class="btn ghost sm" type="button" data-act="build">Summarise what\'s cached</button>':''}</div>
+    <a class="relbtn" href="/run?release=1">Run the Ensemble</a>${n?'<button class="btn ghost sm" type="button" data-act="build">Summarise what\'s cached</button>':''}</div>
     <div class="ghost-board" id="ghostGlx" style="margin-top:12px" aria-hidden="true"></div></section>`;
   renderGlance('ghostGlx', [{chips:['avg exposure','KEV assets','crown jewels','blind assets'].map(l=>({v:'—', l, zero:false}))}]);
   const nav=$('secNav'); if(nav) nav.remove();

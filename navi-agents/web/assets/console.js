@@ -509,7 +509,7 @@ const HC = (function(){
     const stamp=when.toLocaleDateString(undefined,{month:'short',day:'numeric'})+' '+when.toLocaleTimeString(undefined,{hour:'2-digit',minute:'2-digit'});
     if(old) d.style.borderLeftColor='var(--warn,#d9a400)';
     d.title='Run saved '+when.toLocaleString();
-    d.innerHTML='<span>'+(rel?'Released by <a href="/">Run the Ensemble</a> · <b>':'↺ Restored your last run · <b>')+ago(e.at)+'</b>'+
+    d.innerHTML='<span>'+(rel?'Released by <a href="/run">Run the Ensemble</a> · <b>':'↺ Restored your last run · <b>')+ago(e.at)+'</b>'+
       ' <span class="mono" style="font-size:12px">('+esc(stamp)+')</span>'+
       ' <span class="sub">— saved '+(S.src==='browser'?'in this browser':'on the server')+(misses?' ('+misses+' read'+(misses>1?'s':'')+' fetched live)':'')+
       (old?' · <b style="color:var(--warn,#d9a400)">over a day old</b>':'')+'</span></span>'+
@@ -650,7 +650,7 @@ const BG = (function(){
         : '⏳ <b>'+name+' is queued in Run the Ensemble</b>'+(r.ahead?' · '+r.ahead+' specialist'+(r.ahead>1?'s':'')+' ahead':'')+
           ((r.now&&r.now.length)?' · running now: '+esc(r.now[0]):'');
       h += ' · release running <span class="mono">'+fmt(now()-(r.release_started||now()))+'</span>'+
-           ' — ▶ Run is held until it finishes; this page then loads the result · <a href="/">Run the Ensemble</a>';
+           ' — ▶ Run is held until it finishes; this page then loads the result · <a href="/run">Run the Ensemble</a>';
       d.style.borderLeftColor='var(--accent)';
     } else {
       h='<span class="spin"></span> <b>Automation Station is running this specialist\'s discovery</b> for its tagging plan · <b class="mono">'+
@@ -2035,7 +2035,7 @@ function hMailAuto(opts){
 const _NAV_ITEMS = [
   ['📰 Ensemble Report', '/agents/insights/page.html'],
   ['SEP'],
-  ['<span class="hcrest sm" aria-hidden="true"></span>Run the Ensemble', '/'],
+  ['<span class="hcrest sm" aria-hidden="true"></span>Run the Ensemble', '/run'],
   ['📜 Automation Station', '/agents/contract/page.html'],
   ['📧 Notify &amp; Report', '/agents/email/page.html'],
   ['SEP'],
@@ -2271,7 +2271,7 @@ const _SIDE_ID_ALIAS={'/web/dashboards.html':'dashboard'};   // views that wear 
 const _SIDE_GROUPS=[
   [null,[
     ['📰','Ensemble Report','/agents/insights/page.html'],
-    ['<span class="hcrest sm" aria-hidden="true"></span>','Run the Ensemble','/'],
+    ['<span class="hcrest sm" aria-hidden="true"></span>','Run the Ensemble','/run'],
   ]],
   ['Fast signal',[
     ['🎯','MITRE ATT&CK Map','/agents/mitre/page.html'],
@@ -2333,7 +2333,7 @@ function mountTopNav(){
   try{ if(localStorage.getItem('naviNavCollapsed')==='1') document.body.classList.add('navcollapsed'); }catch(e){}
   const old = document.getElementById('topnav'); if(old) old.remove();
   const p = location.pathname;
-  const active = href => href === '/' ? (p === '/' || p === '/index.html')
+  const active = href => href === '/run' ? (p === '/run' || p === '/index.html' || p === '/web/index.html')
                                       : (p === href || p.endsWith(href));
   const nav = document.createElement('nav'); nav.className = 'tabs'; nav.id = 'topnav';
   const _sideIco = it => { const m=_SIDE_ID_RE.exec(it[2]); const id=m?m[1]:(_SIDE_ID_ALIAS[it[2]]||'');
@@ -2478,7 +2478,7 @@ function mountNextAgent(host){
       a.innerHTML='Next agent · <b>'+esc(AGENT_FLOW_LABEL[nx]||nx)+'</b> →';
       a.title='Guided flow · step '+(idx+2)+' of '+AGENT_FLOW.length+' — '+(AGENT_FLOW_LABEL[nx]||nx);
     } else if(cur==='contract'){
-      a.href='/'; a.innerHTML='✓ End of the guided flow · <b>All agents</b>';
+      a.href='/run'; a.innerHTML='✓ End of the guided flow · <b>All agents</b>';
       a.title='You’ve reached the end of the Ensemble — back to Run the Ensemble';
     } else { return; }   // not part of the guided flow → no Next link
     host.appendChild(a);
@@ -2500,7 +2500,7 @@ async function mountAgentHeader(opts){
   const radar='<span class="hcrest brand" role="img" aria-label="navi Ensemble"></span>';
   try{ if(typeof brandTitle==='function') document.title=brandTitle(_hdrName(opts)); }catch(e){}
   host.innerHTML =
-    `<a href="/" class="logo" title="All agents">${radar}</a>`+
+    `<a href="/" class="logo" title="Home: Ensemble Report">${radar}</a>`+
     `<h1>${esc(_hdrName(opts))}</h1>`+
     `<div class="meta" id="meta"></div>`;
   _mountCodename(host);

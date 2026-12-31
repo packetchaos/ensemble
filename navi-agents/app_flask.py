@@ -126,6 +126,12 @@ def act(agent_id, action):
 
 
 @app.get("/")
+def home():
+    return redirect(launcher.home(request.query_string.decode("latin-1")), code=302)
+
+
+@app.get("/run")
+@app.get("/index.html")
 def index():
     return send_from_directory(WEB, "index.html")
 

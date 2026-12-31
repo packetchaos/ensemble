@@ -160,7 +160,10 @@ class Handler(BaseHTTPRequestHandler):
         if self._gate("GET"):
             return
         u = urllib.parse.urlparse(self.path).path
-        if u in ("/", "/index.html"):
+        if u == "/":                             # the landing page is the Ensemble Report
+            return self._send(302, b"", "text/plain; charset=utf-8",
+                              extra={"Location": launcher.home(urllib.parse.urlparse(self.path).query)})
+        if u in ("/run", "/index.html"):         # Run the Ensemble: every specialist
             return self._file(os.path.join(WEB, "index.html"))
         if u == "/api/health":
             h = launcher.health()

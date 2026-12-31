@@ -198,7 +198,7 @@ try:
         check(req("POST", "/auth/password", {"current": TEMP, "new": new}, ck)[0] == 400, "new password refused: %s" % why)
     check(req("POST", "/auth/password", {"current": "wrong", "new": ADMIN_PW}, ck)[0] == 400, "…and with a wrong current one")
     ADMIN = signin("admin", TEMP)
-    check(req("GET", "/", tok=ADMIN)[0] == 200 and req("GET", "/api/health", tok=ADMIN)[1]["user"] == {"username": "admin", "role": "admin"}, "then the console opens")
+    check(req("GET", "/", tok=ADMIN)[0] == 302 and req("GET", "/run", tok=ADMIN)[0] == 200 and req("GET", "/api/health", tok=ADMIN)[1]["user"] == {"username": "admin", "role": "admin"}, "then the console opens")
     check(req("GET", "/api/health", tok=ck)[0] == 401, "changing the password ended the other session")
     check(req("POST", "/auth/login", {"username": "admin", "password": TEMP})[0] == 401, "the temporary password is dead")
     VIEW, OPER = signin("vera", USERS["vera"]), signin("omar", USERS["omar"])

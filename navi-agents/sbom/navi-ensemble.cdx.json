@@ -1,16 +1,16 @@
 {
   "bomFormat": "CycloneDX",
   "specVersion": "1.6",
-  "serialNumber": "urn:uuid:7d237981-2fac-57d4-82ac-745522cdf2d5",
+  "serialNumber": "urn:uuid:030c526b-36a8-5cda-93ca-2f01b8d9e8ac",
   "version": 1,
   "metadata": {
-    "timestamp": "2026-12-30T05:57:34Z",
+    "timestamp": "2026-12-31T16:54:57Z",
     "tools": {
       "components": [
         {
           "type": "application",
           "name": "tools/sbom.py",
-          "version": "3.47.579"
+          "version": "3.47.581"
         }
       ]
     },
@@ -18,7 +18,7 @@
       "type": "application",
       "bom-ref": "navi-ensemble",
       "name": "navi Ensemble",
-      "version": "3.47.579",
+      "version": "3.47.581",
       "description": "Local web console of exposure-management specialists over navi.db (Tenable VM / Tenable One)",
       "supplier": {
         "name": "Casey Reid (packetchaos)"
@@ -30,7 +30,7 @@
           }
         }
       ],
-      "purl": "pkg:github/packetchaos/ensemble@3.47.579",
+      "purl": "pkg:github/packetchaos/ensemble@3.47.581",
       "externalReferences": [
         {
           "type": "vcs",
