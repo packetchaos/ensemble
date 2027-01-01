@@ -13,7 +13,7 @@ navi Ensemble grew out of **The Hounds**, the proof-of-concept project. The new 
 has matured: server-side caching, an architecture built for very large estates, and a consistent
 interface across every specialist.
 
-Version `3.47.581`. The scheme is `MAJOR.<specialists>.<build>`, where the middle number is the count of
+Version `3.47.584`. The scheme is `MAJOR.<specialists>.<build>`, where the middle number is the count of
 specialists the server discovers (46 in this release; see `navi-agents/core/version.py`).
 
 ## Quick start

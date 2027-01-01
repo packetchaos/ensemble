@@ -3,11 +3,13 @@
 One pipeline, in this order, each step waiting for the one before it:
 
   1. (after tagging only) wait N minutes, so Tenable has applied the tags the cycle just queued
-  2. the navi updates you pick — `navi config update assets`, `… vulns`, `navi config certificates`,
+  2. the changes-only sync (tools/nightly_sync.py: findings seen or changed since the last run, everything every N days), or
+     the navi updates you pick — `navi config update assets`, `… vulns`, `navi config certificates`,
      `navi config software`, compliance, fixed, WAS … (core/cli_jobs.COMMANDS; one at a time —
      two syncs at once lock navi.db)
   3. `navi config optimize`          (navi's own SQL indexes)
   4. ⚡ Optimize for the Hounds      (core/hx_optimize: the Hounds' indexes + summary tables)
+     … and, on a server with a fast disk, the fast copy (core/fastcopy.py)
   5. Release the Hounds              (core/release: every selected hound, so each page is already
                                       populated — hounds whose data is missing are skipped)
 
@@ -15,7 +17,10 @@ Two triggers, either or both:
   · daily  — "ready by" a time (server-local clock). The start time is worked out from how long the
              last pipeline took (+25 %, at least 30 min; 3 h before there is a last run), so the pack
              is ready at that time. If the server comes up after the start time but before the
-             ready-by time, it starts at once.
+             ready-by time, it starts at once. Or "start at" a time: a fixed start, for a maintenance
+             window; a start missed while the server was down is made up within 12 h.
+             This is the only schedule there is, on a laptop, a server of your own or one in a cloud:
+             nothing outside the console has to be set up.
   · after tagging — at the end of every AI Contract cycle that applied tags, after the wait.
 Plus "Run now" from the AI Contract page.
 
@@ -24,12 +29,16 @@ page cache. It never writes to Tenable — no tags, ACR or sends. Saving the sch
 confirm === true and a browser on this machine (the same rule as ⚡ Optimize).
 
 The schedule and the run history are saved to CACHE_DIR/release_pipeline.json and resumed when the
-server starts (resume()), so a restart does not drop the morning release.
+server starts (resume()), so a restart does not drop the morning release. A daily run that a restart
+cut off starts again.
+
+  python3 -m core.release_pipeline status | nightly HH:MM | compliance off|weekly|nightly
 """
 from core.errors import swallowed as _swallowed  # no silent excepts
 import datetime as _dt
 import json
 import os
+import sys
 import threading
 import time
 
@@ -46,6 +55,10 @@ UPDATE_LABELS = {
     "plugins": "Plugins", "epss": "EPSS scores", "sla_calc": "SLA verdicts (navi config sla calculate)",
 }
 DEFAULT_UPDATES = ["assets", "vulns", "certificates", "software"]
+SYNCED = {"assets", "vulns", "certificates", "software", "compliance", "routes", "paths"}   # the changes-only sync covers these
+COMPLIANCE = ("off", "weekly", "nightly")       # weekly = with each full sync
+SYNC_MAX_S = 48 * 3600            # a first full sync of millions of assets
+CATCH_UP_S = 12 * 3600            # a fixed start the server slept through
 DEFAULT_EST_S = 3 * 3600          # before the first run: assume 3 h
 MIN_LEAD_S = 30 * 60
 MARGIN = 1.25
@@ -60,8 +73,27 @@ _SCHED = {"thread": None, "stop": threading.Event()}
 
 
 # ---------------------------------------------------------------- config
+def _env_days():
+    try:
+        return max(0, min(28, int(float(os.environ.get("NAVI_FULL_SYNC_DAYS") or 7))))
+    except (ValueError, OverflowError):
+        return 7
+
+
+def _int(v, lo, hi, default):
+    try:
+        return max(lo, min(hi, int(float(v))))
+    except (TypeError, ValueError, OverflowError):
+        return default
+
+
 def default_config() -> dict:
+    comp = (os.environ.get("NAVI_SYNC_COMPLIANCE") or "").strip().lower()
     return {"enabled": False,
+            "sync": "changes",                                         # changes | pick (= updates)
+            "full_days": _env_days(), "compliance": comp if comp in COMPLIANCE else "off",
+            "threads": _int(os.environ.get("NAVI_SYNC_THREADS"), 1, 20, 10),
+            "timing": "ready", "start_at": "02:00",                    # ready (by ready_by) | start (at start_at)
             "daily": True, "ready_by": "07:00", "days": "every",       # every | weekdays
             "after_tagging": False, "wait_minutes": 30,
             "updates": list(DEFAULT_UPDATES),
@@ -92,6 +124,14 @@ def normalize(cfg) -> dict:
               "approve_downloads"):
         if k in c:
             d[k] = _bool(c[k])
+    if c:                               # a schedule saved before build 583 keeps the syncs it picked
+        d["sync"] = "changes" if str(c.get("sync") or "").strip().lower() == "changes" else "pick"
+    d["timing"] = "start" if str(c.get("timing") or "").strip().lower() == "start" else "ready"
+    d["start_at"] = _hhmm(c.get("start_at", d["start_at"]), "02:00")
+    d["full_days"] = _int(c.get("full_days"), 0, 28, d["full_days"])
+    d["threads"] = _int(c.get("threads"), 1, 20, d["threads"])
+    if str(c.get("compliance") or "").strip().lower() in COMPLIANCE:
+        d["compliance"] = str(c["compliance"]).strip().lower()
     d["ready_by"] = _hhmm(c.get("ready_by", d["ready_by"]))
     d["days"] = "weekdays" if str(c.get("days") or "").strip().lower() == "weekdays" else "every"
     try:
@@ -137,6 +177,8 @@ def save_config(cfg) -> dict:
     with _LOCK:
         d = _read()
         d["config"] = c
+        if c["timing"] == "start":      # saving at 10:00 a schedule that starts at 02:00 doesn't start one now
+            d["last_slot"] = _slot_key(_last_start(c, _dt.datetime.now()))
         _write(d)
     if c["enabled"] and c["daily"]:
         scheduler_start()
@@ -159,14 +201,49 @@ def _record(entry, slot=None):
         d["history"] = h[:HISTORY_KEEP]
         if slot:
             d["last_slot"] = slot
+        d.pop("active", None)
         _write(d)
 
 
 # ---------------------------------------------------------------- timing
-def estimate_s(cfg=None) -> int:
-    """How long the pipeline takes: the last finished run that did the updates (+25 %), at least
-    30 min; 3 h before there is one."""
+def sync_state() -> dict:
+    """What tools/nightly_sync.py wrote beside navi.db: last_full, last_run."""
     try:
+        from core import db
+        with open(os.path.join(os.path.dirname(os.path.abspath(db.landing_path())), "sync_state.json"), encoding="utf-8") as f:
+            d = json.load(f)
+        return d if isinstance(d, dict) else {}
+    except (OSError, ValueError, TypeError):
+        return {}
+
+
+def sync_plan(state, now, want_full, full_days=7):
+    """What tools/nightly_sync.py fetches: ('full', None) or ('changes', since)."""
+    days = min(max(full_days, 0), 28)               # a full sync reaches back 30 days
+    last, since = state.get("last_full"), state.get("since")
+    if want_full or not last or not since or not (0 <= now - last < days * 86400 - 3600):
+        return "full", None
+    return "changes", int(since) - 3600             # the last hour again: free, and it closes any gap
+
+
+def full_due(c, at=None) -> bool:
+    """Will a changes-only sync that starts at `at` be a full one?"""
+    return sync_plan(sync_state(), at if at is not None else time.time(), False, c["full_days"])[0] == "full"
+
+
+def estimate_s(cfg=None, at=None) -> int:
+    """How long the pipeline takes: the last finished run that did the updates (+25 %), at least
+    30 min; 3 h before there is one. A full sync takes far longer than a changes-only one, so each is
+    judged by the last run of its own kind when there is one."""
+    c = cfg or config()
+    try:
+        if c["sync"] == "changes":
+            kind = "full" if full_due(c, at) else "changes"
+            for e in history():
+                if e.get("status") in ("done", "error") and e.get("total_s") and e.get("synced") == kind:
+                    return int(max(MIN_LEAD_S, (float(e["total_s"]) - float(e.get("wait_s") or 0)) * MARGIN))
+            if kind == "full" and history() and all(e.get("synced") == "changes" for e in history()):
+                return DEFAULT_EST_S                # only small runs to go by
         for e in history():
             if e.get("status") in ("done", "error") and e.get("total_s") and e.get("trigger") != "after_tagging":
                 return int(max(MIN_LEAD_S, float(e["total_s"]) * MARGIN))
@@ -182,6 +259,17 @@ def _slot_key(ready_dt):
     return ready_dt.strftime("%Y-%m-%d %H:%M")
 
 
+def _last_start(c, now_dt):
+    """The latest fixed start that has passed."""
+    h, m = (int(x) for x in c["start_at"].split(":"))
+    for back in range(0, 9):
+        day = (now_dt - _dt.timedelta(days=back)).date()
+        at = _dt.datetime(day.year, day.month, day.day, h, m)
+        if at <= now_dt and not (c["days"] == "weekdays" and day.weekday() >= 5):
+            return at
+    return now_dt                       # not reached: nine days hold a weekday
+
+
 def next_run(cfg=None, now=None):
     """(start_epoch, ready_by_datetime) of the next daily run, or (None, None). If today's start
     time has passed but the ready-by time has not — and today's run hasn't started — start now."""
@@ -189,9 +277,19 @@ def next_run(cfg=None, now=None):
     if not (c["enabled"] and c["daily"]):
         return None, None
     now_dt = _dt.datetime.fromtimestamp(now if now is not None else time.time())
-    est = estimate_s(c)
-    h, m = (int(x) for x in c["ready_by"].split(":"))
     done_slot = _read().get("last_slot")
+    if c["timing"] == "start":
+        h, m = (int(x) for x in c["start_at"].split(":"))
+        last = _last_start(c, now_dt)
+        if _slot_key(last) != done_slot and now_dt - last < _dt.timedelta(seconds=CATCH_UP_S):
+            return now_dt.timestamp(), last
+        for add in range(0, 9):
+            day = (now_dt + _dt.timedelta(days=add)).date()
+            at = _dt.datetime(day.year, day.month, day.day, h, m)
+            if at > now_dt and not (c["days"] == "weekdays" and day.weekday() >= 5):
+                return at.timestamp(), at
+        return None, None
+    h, m = (int(x) for x in c["ready_by"].split(":"))
     for add in range(0, 9):
         day = (now_dt + _dt.timedelta(days=add)).date()
         if c["days"] == "weekdays" and day.weekday() >= 5:
@@ -199,7 +297,7 @@ def next_run(cfg=None, now=None):
         ready = _dt.datetime(day.year, day.month, day.day, h, m)
         if ready <= now_dt or _slot_key(ready) == done_slot:
             continue
-        start = ready.timestamp() - est             # real seconds, so a DST change keeps the lead
+        start = ready.timestamp() - estimate_s(c, ready.timestamp())             # real seconds, so a DST change keeps the lead
         return max(start, now_dt.timestamp()), ready
     return None, None
 
@@ -238,7 +336,14 @@ def _wait_idle(i):
     return False
 
 
-def _follow_job(i, r):
+def writing() -> bool:
+    """A run is at work on navi.db: everything before the last step, Run the Ensemble, which only reads."""
+    with _LOCK:
+        return _STATE.get("status") == "running" and any(
+            s.get("status") in ("pending", "running") and s["key"] != "release" for s in _STATE.get("steps") or [])
+
+
+def _follow_job(i, r, max_s=STEP_MAX_S):
     """Poll a console job to the end; (ok, note)."""
     from core import cli_jobs
     job = (r or {}).get("job") or {}
@@ -249,7 +354,7 @@ def _follow_job(i, r):
     cli_jobs.note(jid, "started by Automation Station ▸ Run the Ensemble (run %s, trigger: %s)"
                   % (_STATE.get("id"), _STATE.get("trigger")))
     t0 = time.time()
-    while time.time() - t0 < STEP_MAX_S:
+    while time.time() - t0 < max_s:
         j = (cli_jobs.poll(jid, since=10 ** 9) or {}).get("job") or {}
         if j.get("status") != "running":
             rc = j.get("returncode")
@@ -261,7 +366,7 @@ def _follow_job(i, r):
                 cli_jobs.cancel(jid)
             return False, "cancelled (the navi command itself runs to its end)"
         time.sleep(2)
-    return False, "still running after %d h — moved on" % (STEP_MAX_S // 3600)
+    return False, "still running after %d h — moved on" % (max_s // 3600)
 
 
 def _last_line(cli_jobs, jid):
@@ -271,7 +376,7 @@ def _last_line(cli_jobs, jid):
         j = (cli_jobs.poll(jid, since=0) or {}).get("job") or {}
         for ln in reversed(j.get("lines") or []):
             t = " ".join(str(ln).split())
-            if t and not t.startswith(("cwd:", "audit log:", "started by ")):
+            if t and not t.startswith(("cwd:", "audit log:", "started by ", "== sync finished")):
                 return " — " + t[:200]
     except Exception as _e:
         _swallowed(_e)
@@ -338,22 +443,64 @@ def _do_release(i, c):
     return False, "release still running after 12 h"
 
 
+def _unfinished() -> bool:
+    from core import db, fastcopy
+    return os.path.exists(fastcopy.incomplete(db.landing_path()))
+
+
+def _sync(i, c, full):
+    """The changes-only sync, as a console job."""
+    from core import cli_jobs
+    before = int(time.time())
+    ok, note = _follow_job(i, cli_jobs.start_sync(full=full, full_days=c["full_days"], compliance=c["compliance"],
+                                                  threads=c["threads"]), SYNC_MAX_S)
+    last = sync_state().get("last_run") or {}
+    if float(last.get("started") or 0) >= before:
+        with _LOCK:
+            _STATE["synced"] = last.get("mode")
+        note = {"full": "everything", "changes": "what changed"}.get(last.get("mode"), "") + note
+    return ok, note
+
+
+def _fast_copy(i):
+    from core import cli_jobs, fastcopy
+
+    def go(emit, live, cancel):
+        while True:
+            r = fastcopy.refresh(emit=emit, live=live, cancel=cancel)
+            if not r.get("busy"):
+                break
+            live("waiting: " + r["error"])
+            if cancel.wait(10):
+                return {"cancelled": True}
+        emit("Nothing changed since the last copy." if r.get("unchanged") else "Done." if r["ok"] else "Not copied: %s" % r["error"])
+        return r
+    return _follow_job(i, cli_jobs.start_task("Copy navi.db to the fast disk", "fast_copy", go))
+
+
 def _steps(c, wait_s):
     s = []
     if wait_s:
         s.append({"key": "wait", "label": "Wait %d min for Tenable to apply the new tags" % (wait_s // 60)})
+    if c["sync"] == "changes":
+        s.append({"key": "sync", "label": "navi sync — what changed in Tenable"})
     for k in c["updates"]:
+        if c["sync"] == "changes" and k in SYNCED:
+            continue
         s.append({"key": "update:" + k, "label": "navi sync — " + UPDATE_LABELS.get(k, k)})
     if c["navi_optimize"]:
         s.append({"key": "navi_optimize", "label": "navi config optimize"})
     if c["hx_optimize"]:
         s.append({"key": "hx_optimize", "label": "⚡ Optimize for the Ensemble"})
+    from core import fastcopy
+    if s and s[-1]["key"] != "wait" and fastcopy.fast_dir():
+        s.append({"key": "fast_copy", "label": "Copy navi.db to the fast disk"})
     if c["release"]:
         s.append({"key": "release", "label": "Run the Ensemble"})
     return s
 
 
-def _run(c, trigger, wait_s, slot):
+def _run(c, trigger, wait_s, slot, full=False):
     from core import cli_jobs, navi_cli
     with _LOCK:
         steps = _STATE["steps"]
@@ -369,7 +516,7 @@ def _run(c, trigger, wait_s, slot):
         try:
             if k == "wait":
                 ok, note = _sleep(wait_s), ""
-            elif k.startswith("update:") or k == "navi_optimize":
+            elif k.startswith("update:") or k in ("sync", "navi_optimize"):
                 blocked = cli_jobs.sample_block_reason()
                 if blocked:
                     ok, note = False, "skipped — " + blocked
@@ -379,6 +526,8 @@ def _run(c, trigger, wait_s, slot):
                     def _navi_step(i=i, k=k):
                         if not _wait_idle(i):
                             return False, "another navi job is still running — skipped"
+                        if k == "sync":
+                            return _sync(i, c, full)
                         if k == "navi_optimize":
                             return _follow_job(i, cli_jobs.start_optimize())
                         # summaries are refreshed by the ⚡ Optimize step, not after each sync
@@ -393,6 +542,11 @@ def _run(c, trigger, wait_s, slot):
                     r = hx_optimize.run()
                     return _follow_job(i, r) if r.get("ok") else (False, str(r.get("error") or "refused"))
                 ok, note = _exclusive(i, _hx_step)
+            elif k == "fast_copy":
+                ok, note = _fast_copy(i) if _wait_idle(i) else (False, "another navi job is still running — skipped")
+            elif k == "release" and c["sync"] == "changes" and _unfinished():
+                # navi empties its tags before an asset sync: pages made now would lose them
+                ok, note = False, "skipped — the sync didn't finish, so the pages from the last run stay"
             elif k == "release":
                 ok, note = _do_release(i, c)
             else:
@@ -419,8 +573,8 @@ def _run(c, trigger, wait_s, slot):
     _record(entry, slot)
 
 
-def start(trigger="manual", wait_s=0, cfg=None, slot=None) -> dict:
-    """Start the pipeline on its own thread (or report the one running)."""
+def start(trigger="manual", wait_s=0, cfg=None, slot=None, full=False) -> dict:
+    """Start the pipeline on its own thread (or report the one running). full: a full sync this time."""
     c = normalize(cfg) if cfg is not None else config()
     steps = _steps(c, int(wait_s or 0))
     if not steps:
@@ -433,7 +587,11 @@ def start(trigger="manual", wait_s=0, cfg=None, slot=None) -> dict:
         _STATE.update({"id": time.strftime("%Y%m%d-%H%M%S"), "status": "running", "trigger": trigger,
                        "started": time.time(), "finished": None, "wait_s": int(wait_s or 0),
                        "slot": slot, "steps": [dict(s, status="pending") for s in steps]})
-    threading.Thread(target=_run, args=(c, trigger, int(wait_s or 0), slot),
+        if trigger == "daily":          # until _record(): a restart that cuts this run off starts it again
+            d = _read()
+            d["active"] = {"started": _STATE["started"], "tries": int((d.get("active") or {}).get("tries") or 0) + 1}
+            _write(d)
+    threading.Thread(target=_run, args=(c, trigger, int(wait_s or 0), slot, bool(full)),
                      name="release-pipeline", daemon=True).start()
     return {"ok": True, "state": state()}
 
@@ -501,9 +659,17 @@ def scheduler_running() -> bool:
 
 
 def resume() -> dict:
-    """Server start: bring the daily schedule back."""
+    """Server start: bring the daily schedule back, and a daily run that the restart cut off."""
     c = config()
     if c["enabled"] and c["daily"]:
+        a = _read().get("active") or {}
+        if a and time.time() - float(a.get("started") or 0) < CATCH_UP_S and int(a.get("tries") or 0) < 3:
+            start("daily", cfg=c)
+        elif a:
+            with _LOCK:
+                d = _read()
+                d.pop("active", None)
+                _write(d)
         return scheduler_start()
     return {"running": False}
 
@@ -512,10 +678,48 @@ def status() -> dict:
     c = config()
     t, ready = next_run(c)
     h = history()
+    at = ready.timestamp() if ready else time.time()
+    est, ss = estimate_s(c, at), sync_state()
     return {"config": c, "state": state(), "scheduler": scheduler_running(),
             "next_start": t, "ready_by_at": ready.timestamp() if ready else None,
-            "estimate_s": estimate_s(c), "estimate_basis": "last run + 25 %" if any(
-                e.get("total_s") for e in h) else "first-run guess (3 h)",
+            "estimate_s": est, "estimate_basis": "first-run guess (3 h)" if est == DEFAULT_EST_S else "last run + 25 %",
+            "next_full": full_due(c, t or time.time()), "last_full": ss.get("last_full"), "last_sync": ss.get("last_run"),
             "last": h[0] if h else None, "history": h[:10],
-            "update_kinds": [{"key": k, "label": UPDATE_LABELS[k]} for k in UPDATE_ORDER],
+            "update_kinds": [{"key": k, "label": UPDATE_LABELS[k], "synced": k in SYNCED} for k in UPDATE_ORDER],
             "server_time": time.time(), "tz": time.strftime("%Z")}
+
+
+def describe() -> str:
+    c = config()
+    if not (c["enabled"] and c["daily"]):
+        return "No nightly sync is scheduled. Turn it on in Automation Station, under Run the Ensemble."
+    t, _ready = next_run(c)
+    what = ("what changed, everything every %d days, compliance %s" % (c["full_days"], c["compliance"])
+            if c["sync"] == "changes" else ", ".join(c["updates"]) or "no sync")
+    return "Nightly run: next start %s %s (%s)." % (
+        time.strftime("%a %d %b %H:%M", time.localtime(t)) if t else "not set", time.strftime("%Z"), what)
+
+
+def main(argv) -> int:
+    """For a server's setup and its `ensemble` command. The console reads the saved schedule each time,
+    but only starts one that was off when it starts itself."""
+    if argv == ["status"]:
+        pass
+    elif len(argv) == 2 and argv[0] == "nightly" and _hhmm(argv[1], ""):
+        if _read().get("config"):
+            print("A schedule is already saved: change it in Automation Station.")
+        else:
+            save_config(dict(default_config(), enabled=True, timing="start", start_at=argv[1], release=False))
+            scheduler_stop()
+    elif len(argv) == 2 and argv[0] == "compliance" and argv[1] in COMPLIANCE:
+        save_config(dict(config(), compliance=argv[1]))
+        scheduler_stop()
+    else:
+        print("usage: python3 -m core.release_pipeline status | nightly HH:MM | compliance off|weekly|nightly")
+        return 2
+    print(describe())
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

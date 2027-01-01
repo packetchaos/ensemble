@@ -14,10 +14,11 @@ import os
 import re
 import select
 import subprocess
+import sys
 import threading
 import time
 
-from core import navi_cli
+from core import fastcopy, navi_cli
 
 # Strip ANSI/OSC escapes — under a pty navi emits colors + cursor control we don't want.
 _ANSI = re.compile(r"\x1b\[[0-9;?=]*[ -/]*[@-~]|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)|\x1b[@-Z\\-_]")
@@ -379,6 +380,7 @@ def _after_sync(job):
     """A console-launched assets/vulns sync (or navi's own `config optimize`, which runs a
     bare ANALYZE) can leave the Hounds' vulns indexes without their 'unordered' stat — re-apply
     it, only when those indexes exist. Cheap (catalog read + one UPDATE); never fatal."""
+    fastcopy.request_refresh("a navi job finished")       # waits for the jobs this one may start
     try:
         from core import hx_optimize
         if job.get("kind") in ("routes", "paths"):
@@ -476,7 +478,7 @@ def sample_block_reason():
         return ""
     try:
         from core import db
-        p = db.db_path() or ""
+        p = db.landing_path() or ""
     except Exception:
         return ""
     if os.path.basename(p) != "sample_navi.db":
@@ -657,10 +659,11 @@ def run_navi_streamed(sub_argv, emit, live=None, cancel_ev=None, timeout_s=120, 
             "timed_out": timed_out, "cancelled": cancelled}
 
 
-def _start(sub_argv, label, answer=None, kind=None):
+def _start(sub_argv, label, answer=None, kind=None, script=None):
     """answer: bytes typed into navi's stdin right after it starts — only used to answer
     the y/N confirm of `-rebuild` (click.confirm), which the user already confirmed in
-    the page. Anything else keeps navi's stdin a closed terminal / DEVNULL."""
+    the page. Anything else keeps navi's stdin a closed terminal / DEVNULL.
+    script: run this tool of ours, which runs navi itself, with sub_argv as its arguments."""
     hx = hx_busy()
     if hx is not None:
         return {"ok": False, "error": "⚡ Optimize for the Ensemble is building indexes (job #%s) and holds "
@@ -673,7 +676,7 @@ def _start(sub_argv, label, answer=None, kind=None):
         return {"ok": False, "error": navi_cli.write_gate_reason()
                 or "navi CLI not found — install navi or set NAVI_BIN to its path."}
     cwd = _run_cwd()
-    argv = [navi] + sub_argv
+    argv = ([sys.executable, script] if script else [navi]) + sub_argv
     job = _record(argv, label, kind)
     job["cwd"] = cwd or "(server working dir — set NAVI_DB_PATH so navi runs where your navi.db lives)"
     with _LOCK:
@@ -686,6 +689,9 @@ def _start(sub_argv, label, answer=None, kind=None):
     # we do NOT detach the session (start_new_session) — that was what wedged the export
     # mid-run. A normal process + a pty behaves just like your shell.
     env = dict(os.environ, PYTHONUNBUFFERED="1")
+    if script:
+        from core import db
+        env.update(NAVI_BIN=navi, NAVI_DB_PATH=os.path.abspath(db.landing_path()))     # it runs in another folder
     try:
         proc, fd = _spawn(argv, cwd, env, answer=answer)
     except Exception as e:
@@ -716,6 +722,19 @@ def start_update(kind, refresh_summaries=True):
             if jid in _JOBS:
                 _JOBS[jid]["_no_refresh"] = True
     _tag_kind(r, key)
+    return r
+
+
+def start_sync(full=False, full_days=7, compliance="off", threads=10):
+    """Start the changes-only sync (tools/nightly_sync.py), download only: the schedule's own next
+    steps are Optimize and the fast copy."""
+    argv = ["--sync-only", "--wait", "--full-days", str(int(full_days)), "--compliance", str(compliance),
+            "--threads", str(int(threads))] + (["--full"] if full else [])
+    r = _start(argv, "navi sync", kind="full", script=os.path.join(_REPO, "tools", "nightly_sync.py"))
+    with _LOCK:
+        job = _JOBS.get((r.get("job") or {}).get("id"))
+        if job:
+            job["_no_refresh"] = True
     return r
 
 
@@ -888,6 +907,8 @@ def start_task(label, kind, fn, cmd=None):
             job["status"] = "done" if rc == 0 else ("cancelled" if rc == 130 else "error")
             job["finished"] = _now()
             _log_close(job)
+        if kind == "hx_optimize":
+            fastcopy.request_refresh("Optimize finished")
 
     threading.Thread(target=body, daemon=True, name="hounds-task-%s" % job["id"]).start()
     return {"ok": True, "job": _view(job)}

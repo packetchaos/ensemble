@@ -48,7 +48,7 @@ run and starts the zero-dependency stdlib server — the reference server, whate
 (build 529). `python3 run.py fastapi` / `flask` remain opt-in alternatives behind the same
 security policy.
 
-The header shows the version, e.g. **v3.47.581** — `MAJOR.<specialists>.<build>`, where the middle
+The header shows the version, e.g. **v3.47.584** — `MAJOR.<specialists>.<build>`, where the middle
 number is the count of specialists the server discovered (`core/version.py`).
 
 **Point at your real tenant** (live data + tagging):
@@ -294,7 +294,7 @@ from `tools/hound_pages/<id>.json` (the same text feeds the intro panel under ea
 | Specialist | id | What it does |
 |---|---|---|
 | **Ensemble Report** | `insights` | The estate brief — posture across every specialist, blind spots, and where their findings converge |
-| **Automation Station** | `contract` | Orchestrator — capture a policy once; it plans, then tags / sets ACR on a loop when armed. Also schedules **Run the Ensemble** (navi updates → optimize → run) so every page is ready at log-in |
+| **Automation Station** | `contract` | Orchestrator — capture a policy once; it plans, then tags / sets ACR on a loop when armed. Also schedules the nightly sync and **Run the Ensemble** (navi sync → optimize → run) so every page is ready at log-in |
 | **Remote Remediation** | `c2` | Remediation executor — `navi action push` (SSH) to **one** Linux host: run a command, ship a file, or apply a vuln-derived patch. Triple-gated (writes + remote-exec opt-in + per-host confirm), canary-first campaigns with stop-on-failure + abort, Route→Tag→Push→Verify. Python-library findings (a `site-packages` path in the plugin output) are planned as a pip upgrade with the interpreter that owns that directory, never the OS `python3` package; ⑧ Verify hands the changed hosts and the plugin to Scan Confirmation for a remediation scan |
 | **Scan Confirmation** | `scan_confirm` | Proves a fix (or a finding) with Tenable's own scan: plans the smallest set of `navi scan create` scans for the plugin IDs and assets you give, runs preflight checks, launches only after you confirm, then syncs and gives one verdict per asset × plugin (fixed, still vulnerable, inconclusive…). Deterministic. Triple-gated (writes + `NAVI_SCAN_LAUNCH` + confirm) |
 | **Tag Removal** | `tagremoval` | Lists every tag and removes the chosen ones; feeds Automation Station's removal phase |
@@ -354,7 +354,7 @@ box that turns a plain-English question into one read-only SQL query on that tab
 │   ├── discovery.py        scans agents/*/manifest.json → registry
 │   ├── brand.py            display names, missions, heroes and icons (→ web/assets/brand.js)
 │   ├── snapcache.py / pagecache.py  server-side snapshot and page caches
-│   ├── release_pipeline.py Automation Station ▸ Run the Ensemble schedule (navi updates → optimize → run)
+│   ├── release_pipeline.py Automation Station ▸ Run the Ensemble schedule, with the nightly sync (navi sync → optimize → run)
 │   ├── security.py / gates.py  request policy + strict confirm
 │   └── launcher.py         generic /api/<id>/<action> dispatch
 ├── agents/                 ONE folder per specialist (manifest.json · agent.py · api.py · page.html)

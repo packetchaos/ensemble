@@ -28,8 +28,8 @@ install -d -o ensemble -g ensemble -m 0700 /var/lib/ensemble /opt/ensemble
 STEP='downloading navi Ensemble'
 [ -d /opt/ensemble/src ] || runuser -u ensemble -- git clone -q https://github.com/packetchaos/ensemble /opt/ensemble/src
 runuser -u ensemble -- git -C /opt/ensemble/src checkout -q "$REF"
-STEP='checking the version of navi Ensemble (3.47.577 or newer is needed)'
-test -f /opt/ensemble/src/navi-agents/core/accounts.py
+STEP='checking the version of navi Ensemble (3.47.583 or newer is needed)'
+grep -q '^def main' /opt/ensemble/src/navi-agents/core/release_pipeline.py
 
 STEP='installing navi'
 runuser -u ensemble -- env HOME=/var/lib/ensemble python3 -m venv /opt/ensemble/venv
@@ -53,7 +53,7 @@ chmod 0640 /etc/ensemble.env
 cat > /etc/systemd/system/ensemble.service <<'EOF'
 [Unit]
 Description=navi Ensemble console
-After=network-online.target
+After=network-online.target ensemble-fast-disk.service
 Wants=network-online.target
 [Service]
 User=ensemble
@@ -70,7 +70,7 @@ NoNewPrivileges=yes
 PrivateTmp=yes
 ProtectSystem=strict
 ProtectHome=yes
-ReadWritePaths=/var/lib/ensemble /opt/ensemble
+ReadWritePaths=/var/lib/ensemble /opt/ensemble -/mnt/ensemble-fast
 [Install]
 WantedBy=multi-user.target
 EOF
@@ -86,39 +86,29 @@ User=ensemble
 WorkingDirectory=/var/lib/ensemble
 EnvironmentFile=/etc/ensemble.env
 Environment=HOME=/var/lib/ensemble PYTHONUNBUFFERED=1
-ExecStart=/usr/local/lib/ensemble-sync
+ExecStart=/opt/ensemble/venv/bin/python /opt/ensemble/src/navi-agents/tools/nightly_sync.py
 TimeoutStartSec=infinity
 UMask=0077
 NoNewPrivileges=yes
 EOF
 
-cat > /etc/systemd/system/ensemble-sync.timer <<'EOF'
+# a large server comes with a fast local disk: mount it at every boot, and read navi.db from there
+install -m 0755 /opt/ensemble/src/deploy/server/ensemble-fast-disk /usr/local/lib/ensemble-fast-disk
+if /usr/local/lib/ensemble-fast-disk --find >/dev/null; then
+  cat > /etc/systemd/system/ensemble-fast-disk.service <<'EOF'
 [Unit]
-Description=Nightly navi.db sync
-[Timer]
-OnCalendar=*-*-* 02:00:00 America/Phoenix
-Persistent=true
+Description=Mount the fast local disk for navi Ensemble
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/local/lib/ensemble-fast-disk
 [Install]
-WantedBy=timers.target
+WantedBy=multi-user.target
 EOF
-
-cat > /usr/local/lib/ensemble-sync <<'EOF'
-#!/bin/bash
-# Assets and findings first; the tables built from them after. One failing step doesn't stop the rest.
-navi=/opt/ensemble/venv/bin/navi
-bad=0
-run() { echo "== navi $*"; "$navi" "$@" || { echo "!! navi $* failed"; bad=1; }; }
-run config update full
-run config certificates
-run config software
-run config update route
-run config update paths
-echo '== building the indexes the Ensemble uses'
-cd /opt/ensemble/src/navi-agents && /opt/ensemble/venv/bin/python -c 'from core import hx_optimize; hx_optimize.optimize(emit=print)' || bad=1
-[ "$bad" = 0 ] && echo '== sync finished' || echo '== sync finished with errors, see above'
-exit $bad
-EOF
-chmod 0755 /usr/local/lib/ensemble-sync
+  echo 'NAVI_FAST_DIR=/mnt/ensemble-fast' >> /etc/ensemble.env
+  systemctl daemon-reload
+  systemctl enable -q --now ensemble-fast-disk
+fi
 
 cat > /usr/local/bin/ensemble <<'EOF'
 #!/bin/bash
@@ -126,15 +116,16 @@ set -euo pipefail
 [ "$(id -u)" = 0 ] || exec sudo -- "$0" "$@"
 APP=/opt/ensemble/src/navi-agents DATA=/var/lib/ensemble BIN=/opt/ensemble/venv/bin
 as_app() { ( umask 077; set -a; . /etc/ensemble.env; HOME=$DATA; set +a; cd "$1"; shift; exec runuser -u ensemble -- "$@" ); }
+port() { . /etc/ensemble.env; [ "${PORT:-443}" = 443 ] || echo ":$PORT"; }
 wait_up() {
   for _ in $(seq 40); do
-    [ "$(curl -sk -o /dev/null -w '%{http_code}' https://localhost/ || true)" = 401 ] && return 0; sleep 1
+    [ "$(curl -sk -o /dev/null -w '%{http_code}' "https://localhost$(port)/" || true)" = 401 ] && return 0; sleep 1
   done
   echo 'The console did not start. Its last messages:'; journalctl -u ensemble -n 30 --no-pager; exit 1
 }
 address() {
   . /etc/ensemble.env
-  echo; echo "Open       https://$(echo "$HOUNDS_ALLOWED_HOSTS" | cut -d, -f1)/"
+  echo; echo "Open       https://$(echo "$HOUNDS_ALLOWED_HOSTS" | cut -d, -f1)$(port)/"
   [ -z "$(grep "^HOUNDS_TLS_CERT=." /etc/ensemble.env)" ] || return 0
   echo 'Your browser warns about the certificate the first time. Its SHA-256 fingerprint must be:'
   echo "           $(as_app "$APP" "$BIN/python" -c 'from core import service; print(service.fingerprint())')"
@@ -146,10 +137,10 @@ case "${1:-}" in
     echo '2 of 3  The first account'
     as_app "$APP" "$BIN/python" run.py users
     echo '3 of 3  Starting the console and the first sync'
-    systemctl enable -q ensemble ensemble-sync.timer
+    as_app "$APP" "$BIN/python" -m core.release_pipeline nightly 02:00
+    systemctl enable -q ensemble
     systemctl restart ensemble
     wait_up
-    systemctl start ensemble-sync.timer
     systemctl start --no-block ensemble-sync
     address
     echo; echo 'The first sync runs in the background. Watch it with:  sudo ensemble sync-log' ;;
@@ -158,8 +149,14 @@ case "${1:-}" in
   keys)     as_app "$DATA" "$BIN/navi" config keys ;;
   sync)     systemctl start --no-block ensemble-sync; echo 'Started. Watch it with:  sudo ensemble sync-log' ;;
   sync-log) echo 'Ctrl+C stops watching, not the sync.'; journalctl -u ensemble-sync -n 40 -f ;;
+  sync-full) as_app "$DATA" touch .full_sync; "$0" sync ;;
+  copy)     as_app "$APP" "$BIN/python" -m core.fastcopy refresh ${2:+"$2"} ;;
+  compliance)
+    as_app "$APP" "$BIN/python" -m core.release_pipeline compliance "${2:-}" ;;
   log)      echo 'Ctrl+C stops watching.'; journalctl -u ensemble -n 40 -f ;;
-  status)   systemctl --no-pager --lines=0 status ensemble ensemble-sync.timer || true; df -h /; ls -lh "$DATA/navi.db" ;;
+  status)   systemctl --no-pager --lines=0 status ensemble || true; df -h "$DATA"; ls -lh "$DATA/navi.db"
+            as_app "$APP" "$BIN/python" -m core.release_pipeline status
+            as_app "$APP" "$BIN/python" -m core.fastcopy status ;;
   restart)  systemctl restart ensemble; wait_up; echo 'Running.' ;;
   writes)
     case "${2:-}" in on) v=1 ;; off) v=0 ;; *) echo 'usage: sudo ensemble writes on|off'; exit 2 ;; esac
@@ -175,6 +172,9 @@ case "${1:-}" in
   users ...        list accounts; users add NAME viewer|operator|admin; users reset NAME
   keys             change the Tenable API keys
   sync, sync-log   copy new data from Tenable now; watch it
+  sync-full        copy everything again, not only what changed
+  compliance ...   off, weekly or nightly: fetch compliance results too (off at first)
+  copy [--force]   large servers: copy navi.db to the fast disk now
   log, status      the console log; is it running, how full is the disk
   restart, update  restart; get the newest version from GitHub
   writes on|off    allow tagging and ACR changes in Tenable (off at first)'; exit 2 ;;

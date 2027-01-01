@@ -5,8 +5,13 @@ set -euo pipefail
 cd "$(dirname "$0")"
 
 ZONE=${ZONE:-us-west1-a}                 # us-west1 is Oregon
-MACHINE=${MACHINE:-e2-standard-2}
-DISK=${DISK:-150}                        # GiB
+SIZE=${SIZE:-small}                      # small, standard or large; see README.md
+case "$SIZE" in
+  small)    MACHINE=${MACHINE:-e2-standard-2};         DISK=${DISK:-150} ;;      # DISK is in GiB
+  standard) MACHINE=${MACHINE:-e2-standard-8};         DISK=${DISK:-500} ;;
+  large)    MACHINE=${MACHINE:-z3-highmem-8-highlssd}; DISK=${DISK:-1000} ;;     # has a fast local disk
+  *) echo "SIZE is small, standard or large, not $SIZE." >&2; exit 2 ;;
+esac
 VERSION=${VERSION:-main}                 # branch, tag or commit of github.com/packetchaos/ensemble
 BUDGET=${BUDGET:-100}                    # monthly alert, in your billing currency
 WHERE=us-central1                        # where Infrastructure Manager keeps its records, not the server
@@ -165,7 +170,12 @@ case "${1:-create}" in
     [ -n "$left" ] || stop 'That is the only address allowed. Allow another one first.'
     gcloud compute firewall-rules update ensemble-https --source-ranges="$left"
     echo "Allowed now: $left" ;;
-  stop)   need_server; gcloud compute instances stop ensemble --zone "$ZONE"
+  stop)   need_server; discard=()
+          case "$(gcloud compute instances describe ensemble --zone "$ZONE" --format='value(machineType.basename())')" in
+            *lssd*) discard=(--discard-local-ssd=true)
+                    echo 'This empties the fast local disk. navi.db itself is safe; the fast copy is made again after a start.' ;;
+          esac
+          gcloud compute instances stop ensemble --zone "$ZONE" ${discard[@]+"${discard[@]}"}
           echo 'Stopped. You still pay for the disk and the address. Bring it back with:  bash gcp.sh start' ;;
   start)  need_server; gcloud compute instances start ensemble --zone "$ZONE"; echo "https://$(address)/" ;;
   delete)

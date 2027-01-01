@@ -2543,6 +2543,9 @@ function dataSourceChip(h){
   const src = (h && h.data_source) || 'unknown';
   if(src==='fixture')
     return `<span class="chip" title="${esc((h&&h.provenance_note)||'crafted sample data')}" style="background:rgba(251,191,36,.14);border-color:rgba(251,191,36,.45);color:var(--warn,#fbbf24)">◆ SAMPLE data</span>`;
+  const fc = h && h.fast_copy;
+  if(src==='live' && fc && fc.enabled && fc.serving!=='fast')
+    return `<span class="chip" title="${esc('Reading the landing copy because '+(fc.reason||'')+'. Pages are slower; no data is missing.')}" style="background:rgba(251,191,36,.14);border-color:rgba(251,191,36,.45);color:var(--warn,#fbbf24)">● FALLBACK navi.db${fc.running?' · copying'+(fc.pct!=null?' '+fc.pct+'%':''):''}</span>`;
   if(src==='live')
     return `<span class="chip" title="${esc((h&&h.db_path)||'navi.db')}" style="background:var(--ok-bg);border-color:var(--ok);color:var(--ok)">● LIVE navi.db</span>`;
   return `<span class="chip" style="color:var(--mut)">data: unknown</span>`;

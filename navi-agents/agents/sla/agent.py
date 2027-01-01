@@ -51,14 +51,14 @@ def _atomic_write(path, data: bytes):
 
 def _db_file(db_path=None):
     try:
-        return os.path.abspath(db_path or db.db_path())
+        return os.path.abspath(db.key_path(db_path))
     except Exception:
         return ""
 
 
 def db_signature(db_path=None) -> str:
     """size:mtime of navi.db and its -wal — changes on every navi update."""
-    p = _db_file(db_path)
+    p = os.path.abspath(db_path or db.db_path())
     parts = []
     for fp in (p, p + "-wal"):
         try:
@@ -168,7 +168,8 @@ def _prune(db_path=None):
     """Drop this navi.db's cached views written before its current version — their
     signature can no longer match, so they're dead weight in data/cache/."""
     try:
-        cutoff = max(os.stat(fp).st_mtime for fp in (_db_file(db_path), _db_file(db_path) + "-wal")
+        p = os.path.abspath(db_path or db.db_path())
+        cutoff = max(os.stat(fp).st_mtime for fp in (p, p + "-wal")
                      if os.path.exists(fp))
         pre = f"sla_{_dbkey(db_path)}_"
         for n in os.listdir(CACHE_DIR):

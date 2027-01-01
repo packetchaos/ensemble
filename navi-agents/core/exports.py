@@ -230,7 +230,7 @@ def navi_ready(sql=""):
     try:
         if not navi_cli._resolve_navi():
             return False
-        p = db.db_path()
+        p = db.landing_path()
     except Exception:
         return False
     if not p or p.endswith("sample_navi.db") or not os.path.isfile(p):
@@ -244,7 +244,7 @@ def _navi_export(sql, out_path, emit, live, cancel):
     from core import cli_jobs, db
     work = tempfile.mkdtemp(prefix="nv-", dir=_dir())
     try:
-        os.symlink(os.path.abspath(db.db_path()), os.path.join(work, "navi.db"))
+        os.symlink(os.path.abspath(db.landing_path()), os.path.join(work, "navi.db"))
         r = cli_jobs.run_navi_streamed(["export", "query", sql], emit, live, cancel, NAVI_TIMEOUT_S, cwd=work)
         if r.get("cancelled"):
             raise InterruptedError("cancelled")

@@ -52,7 +52,7 @@ variable "disk_gib" {
 variable "app_version" {
   type        = string
   default     = "main"
-  description = "Branch, tag or commit of github.com/packetchaos/ensemble. 3.47.577 or newer."
+  description = "Branch, tag or commit of github.com/packetchaos/ensemble. 3.47.583 or newer."
   validation {
     condition     = can(regex("^[A-Za-z0-9][A-Za-z0-9._/-]*$", var.app_version))
     error_message = "A branch, tag or commit."
@@ -61,6 +61,8 @@ variable "app_version" {
 
 locals {
   region = regex("^(.+)-[a-z]$", var.zone)[0]
+  # these machines come with a local NVMe disk, attached by Google, and need its newer network card
+  local_disk = can(regex("lssd", var.machine_type))
 }
 
 provider "google" {
@@ -133,6 +135,7 @@ resource "google_compute_instance" "ensemble" {
 
   network_interface {
     subnetwork = google_compute_subnetwork.ensemble.id
+    nic_type   = local.local_disk ? "GVNIC" : null
     access_config {
       nat_ip = google_compute_address.ensemble.address
     }
@@ -155,7 +158,7 @@ resource "google_compute_instance" "ensemble" {
 
   # a newer Ubuntu image or startup script must never replace a server that holds data
   lifecycle {
-    ignore_changes = [boot_disk[0].initialize_params, metadata]
+    ignore_changes = [boot_disk[0].initialize_params, metadata, scratch_disk]
   }
 
   depends_on = [google_compute_firewall.terminal]

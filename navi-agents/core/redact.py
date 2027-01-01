@@ -33,7 +33,7 @@ def _db_secrets():
     """Values of navi.db's credential columns (cached ~60 s per db file + mtime)."""
     try:
         from core import db
-        p = db.db_path()
+        p = db.landing_path()          # where navi writes a new key first
         st = os.stat(p)
     except Exception:
         return []

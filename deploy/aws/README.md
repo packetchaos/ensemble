@@ -4,9 +4,30 @@ One small server, set up for you by `ensemble.yaml`. You need a web browser, an 
 API keys. There's nothing to install and no AWS access keys to create.
 
 **Who can reach it:** only your own IP address, over HTTPS. There's no SSH.
-**What it costs:** about **$85 a month** if it runs all the time (server ≈ $70, 150 GB disk ≈ $12, address ≈ $4;
+**What it costs:** the small size is about **$85 a month** if it runs all the time (server ≈ $70, 150 GB disk ≈ $12, address ≈ $4;
 Oregon and N. Virginia prices). See [Pause or delete it](#pause-or-delete-it).
 **How long it takes:** about 15 minutes, plus the first sync.
+
+## Choosing a size
+
+| Size | For | Server and disk | A month |
+|---|---|---|---|
+| **small** | A test, navi.db up to about 50 GB | m7i-flex.large, 150 GB | ≈ $85 |
+| **standard** | navi.db up to about 300 GB | m7i-flex.2xlarge, 500 GB | ≈ $325 |
+| **large** | navi.db up to about 600 GB | i7i.4xlarge, 1,000 GB plus a fast local disk | ≈ $1,220 |
+
+Choose it under **Server size** in step 2. Leave **Disk size** blank to get the size's own disk. The prices are estimates. Size by the navi.db file, not by the number of assets, and allow more disk if
+compliance results will be added. Standard and large need AWS's paid plan. Large needs 16 vCPUs, which a new account may have to request (Service Quotas → EC2 → Running On-Demand Standard instances). Raise the **Monthly budget** too, or the cost alert arrives at once.
+
+**How large works.** navi writes navi.db to the normal disk, which survives a stop: the *landing copy*. After each sync the
+server copies it to the fast local disk, checks it, and the console reads that. A stop erases the fast disk, and so does a
+hardware fault. The console then reads the landing copy, slower but complete, shows **FALLBACK** at the top, and makes a new
+fast copy by itself. For 600 GB that takes roughly 40 minutes. A copy that lost more than half its assets, findings or tags is
+held back, and people keep the previous one: check the last sync, then `sudo ensemble copy --force` if it is right.
+
+**The nightly sync** fetches the findings seen or changed since the last run, all assets and tags, and everything once a week. It starts at 2:00 Phoenix time; an admin changes the
+time, the days and what it fetches in **Automation Station → Run the Ensemble**. Time the first sync on a big
+environment before you promise a nightly refresh.
 
 ## 1. Before you start
 
@@ -59,8 +80,11 @@ In the terminal (the **Step1Terminal** link):
 
 | Command | What it does |
 |---|---|
-| `sudo ensemble status` | Is it running, and how full is the disk |
-| `sudo ensemble sync` | Copy new data from Tenable now (it also runs every night at 2:00 Phoenix time) |
+| `sudo ensemble status` | Is it running, when the next nightly sync starts, how full the disk is |
+| `sudo ensemble sync` | Copy new data from Tenable now (the nightly one is set in Automation Station) |
+| `sudo ensemble sync-full` | Copy everything again, not only what changed |
+| `sudo ensemble compliance weekly` | Fetch compliance results too, with each weekly full sync. Also `nightly`, or `off` (the default) |
+| `sudo ensemble copy` | Large servers: copy navi.db to the fast disk now |
 | `sudo ensemble users reset admin` | Forgot the password |
 | `sudo ensemble writes on` | Let the console tag assets and change ACR in Tenable. Off at first |
 | `sudo ensemble update` | Get the newest version from GitHub |
@@ -72,6 +96,16 @@ it to `0.0.0.0/0`, and don't use CloudFormation's *Update stack* for this: that 
 
 **Times** in the console are Phoenix time. For another zone, change `TZ=` in `/etc/ensemble.env` and run
 `sudo ensemble restart`.
+
+## Servers made before 3.47.584
+
+`update` brings the new code, but not the newer server commands (`sync-full`, `compliance`, `copy`) or the new nightly sync. For those,
+run this once in the server's terminal instead. It keeps your data, keys, accounts and settings, and moves the 2:00 sync into
+Automation Station:
+
+```
+curl -fsSL https://raw.githubusercontent.com/packetchaos/ensemble/main/deploy/server/install.sh | sudo bash
+```
 
 ## Pause or delete it
 
@@ -88,7 +122,7 @@ it to `0.0.0.0/0`, and don't use CloudFormation's *Update stack* for this: that 
 |---|---|
 | The stack says **ROLLBACK** | Open its **Events** tab, find the first **CREATE_FAILED** and read the reason. Delete the stack before trying again |
 | "not supported in your requested Availability Zone" | Create it again with **Zone** set to `1` |
-| "not eligible for Free Tier" or a vCPU limit | Keep **Server size** at `m7i-flex.large`, or move the account to the paid plan |
+| "not eligible for Free Tier" or a vCPU limit | Keep **Server size** at `small`, or move the account to the paid plan |
 | The terminal says the instance isn't connected | Wait five minutes after CREATE_COMPLETE, then reload |
 | The console page never loads | Your IP address probably changed: see above. Also check that the address starts with `https://` |
 | The console is empty | The first sync isn't done, or the keys are wrong: `sudo ensemble sync-log`. Fix keys with `sudo ensemble keys`, then `sudo ensemble sync` |

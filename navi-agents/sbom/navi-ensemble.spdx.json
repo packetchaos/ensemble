@@ -2,12 +2,12 @@
   "spdxVersion": "SPDX-2.3",
   "dataLicense": "CC0-1.0",
   "SPDXID": "SPDXRef-DOCUMENT",
-  "name": "navi Ensemble 3.47.581 SBOM",
-  "documentNamespace": "https://github.com/packetchaos/ensemble/sbom/3.47.581/030c526b-36a8-5cda-93ca-2f01b8d9e8ac",
+  "name": "navi Ensemble 3.47.584 SBOM",
+  "documentNamespace": "https://github.com/packetchaos/ensemble/sbom/3.47.584/11ce3ff4-fc3f-5396-9ca7-0aa0d3e0e6e4",
   "creationInfo": {
-    "created": "2026-12-31T16:54:57Z",
+    "created": "2027-01-01T04:40:50Z",
     "creators": [
-      "Tool: tools/sbom.py-3.47.581",
+      "Tool: tools/sbom.py-3.47.584",
       "Person: Casey Reid (packetchaos)"
     ]
   },
@@ -15,7 +15,7 @@
     {
       "SPDXID": "SPDXRef-navi-ensemble",
       "name": "navi Ensemble",
-      "versionInfo": "3.47.581",
+      "versionInfo": "3.47.584",
       "supplier": "Person: Casey Reid (packetchaos)",
       "downloadLocation": "https://github.com/packetchaos/ensemble",
       "filesAnalyzed": false,
@@ -27,7 +27,7 @@
         {
           "referenceCategory": "PACKAGE-MANAGER",
           "referenceType": "purl",
-          "referenceLocator": "pkg:github/packetchaos/ensemble@3.47.581"
+          "referenceLocator": "pkg:github/packetchaos/ensemble@3.47.584"
         }
       ]
     },

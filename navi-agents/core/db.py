@@ -50,7 +50,7 @@ import threading
 import time
 import urllib.request
 
-from . import qprofile
+from . import fastcopy, qprofile
 
 _REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 _DISCOVERED = None
@@ -396,8 +396,24 @@ def discover_navi_db(force=False):
     return best
 
 
-def db_path() -> str:
+def landing_path() -> str:
+    """The navi.db that navi writes: syncs, keys, ⚡ Optimize. Everything that CHANGES navi.db, or
+    runs the navi CLI, uses this one."""
     return discover_navi_db()
+
+
+def db_path() -> str:
+    """The navi.db to READ. The same file, unless NAVI_FAST_DIR holds a healthy copy of it on a
+    fast disk (core/fastcopy.py)."""
+    p = discover_navi_db()
+    return fastcopy.serving_path(p) if os.environ.get("NAVI_FAST_DIR") else p
+
+
+def key_path(path=None) -> str:
+    """A name for the data, for cache keys: both copies hold the same navi.db, so a saved result
+    must still be found when the console falls back from one to the other."""
+    p = path or db_path()
+    return landing_path() if fastcopy.is_fast(p) else p
 
 
 # --------------------------------------------------------------------------- #
@@ -474,7 +490,7 @@ def _open(p) -> sqlite3.Connection:
 
 def connect(path: str | None = None) -> sqlite3.Connection:
     """A NEW private read-only connection (caller owns it and must close it)."""
-    p = path or db_path()
+    p = fastcopy.live(path or db_path())
     if not os.path.exists(p):
         raise FileNotFoundError(f"navi.db not found at {p!r} (set NAVI_DB_PATH)")
     con = _open(p)
@@ -591,6 +607,7 @@ _STATS = {"opened": 0, "reused": 0, "closed": 0}
 
 
 def _checkout(path, guard) -> _Conn:
+    path = fastcopy.live(path)      # it can vanish between db_path() and the read
     p = os.path.abspath(path)
     try:
         sig = _sig(p)
@@ -802,6 +819,17 @@ def _row(r) -> dict:
 
 def _run(sql, params, path, budget, guard, max_rows, cancel_tok, heavy, mode):
     """mode: 'all' -> list[dict], 'one' -> first row (dict) or None."""
+    path = path or db_path()
+    try:
+        return _run_once(sql, params, path, budget, guard, max_rows, cancel_tok, heavy, mode)
+    except (sqlite3.DatabaseError, FileNotFoundError) as e:
+        if not fastcopy.failed(path, e):
+            raise
+        # the fast disk broke under this query: answer it from the landing copy
+        return _run_once(sql, params, landing_path(), budget, guard, max_rows, cancel_tok, heavy, mode)
+
+
+def _run_once(sql, params, path, budget, guard, max_rows, cancel_tok, heavy, mode):
     s = _Stmt(sql, budget, cancel_tok, heavy)
     if max_rows is None:
         max_rows = _MAX_ROWS
@@ -946,6 +974,7 @@ def iter_chunks(sql: str, params: tuple = (), path: str | None = None,
     except GeneratorExit:
         raise
     except Exception as e:
+        fastcopy.failed(w.path if w is not None else path, e)      # the next read uses the landing copy
         if w is not None:
             w.broken = not isinstance(e, (sqlite3.OperationalError, sqlite3.ProgrammingError)) \
                 or _broken_msg(e)

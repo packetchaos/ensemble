@@ -109,7 +109,7 @@ def write_status() -> dict:
 def _read_db_path():
     try:
         from core import db
-        p = db.db_path()
+        p = db.landing_path()
         return os.path.abspath(p) if p else None
     except Exception:
         return None
@@ -152,7 +152,7 @@ def _navi_cwd():
         return override
     try:
         from core import db
-        p = db.db_path()
+        p = db.landing_path()
         if p and p != ":memory:":
             d = os.path.dirname(os.path.abspath(p))
             if os.path.isdir(d):
@@ -974,6 +974,8 @@ def set_sla(critical, high, medium, low) -> dict:
            "--medium", str(vals["medium"]), "--low", str(vals["low"])]
     try:
         p = subprocess.run(cmd, cwd=_navi_cwd(), capture_output=True, text=True, timeout=120)
+        from core import fastcopy
+        fastcopy.request_refresh("the SLA thresholds changed")
         return {"ok": p.returncode == 0, "thresholds": vals,
                 "stdout": (p.stdout or "")[-1500:], "stderr": (p.stderr or "")[-800:],
                 "cmd": " ".join(shlex.quote(c) for c in cmd)}

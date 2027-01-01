@@ -129,6 +129,18 @@ python3 run.py users add dana operator    # viewer, operator or admin
 python3 run.py users reset admin          # locked out? a new temporary password, and enable the account
 ```
 
+**A fast local disk for a big navi.db.** Set `NAVI_FAST_DIR` to a folder on a local NVMe disk. navi keeps writing the navi.db
+at `NAVI_DB_PATH`; the console reads a checked copy from the fast disk, and goes back to the original by itself when that copy
+is missing or fails. `python3 -m core.fastcopy status` shows which one is in use, `… refresh` makes the copy now.
+
+**On your own server, physical or virtual:** [deploy/server](../deploy/server/README.md) installs the service on Linux with one
+command, and turns on the nightly sync.
+
+On Windows or macOS, start `python3 run.py` with the machine yourself (Task Scheduler, launchd) and turn on the nightly sync in
+**Automation Station → Run the Ensemble**. The console runs it itself on any system, so there is no cron job or timer to add, but it
+only runs while the console does. A start missed while the server was down is made up within 12 hours, and a nightly run that a
+restart cut off starts again.
+
 **Behind a reverse proxy**, leave the certificate out, keep `HOUNDS_BIND=127.0.0.1` when the proxy is on the same
 machine, and set `HOUNDS_TRUSTED_PROXY` to the proxy's address. nginx needs:
 
@@ -371,7 +383,7 @@ python3 run.py                    # server starts, prints a URL
 Then in the browser at `http://localhost:8000`:
 
 1. The hub (**Release the Hounds**) shows the pack's cards, and the header shows the
-   version — **v3.47.581** in this release; the middle number is the count of hounds the
+   version — **v3.47.584** in this release; the middle number is the count of hounds the
    server discovered (47). If the hub says "discovering agents…" forever, you're not on the
    served URL or you started `run.py` from the wrong folder.
 2. The header shows your asset count, and **doesn't** say "SAMPLE data" once

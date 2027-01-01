@@ -7,9 +7,30 @@ Google has no CloudFormation. Its equivalent is **Infrastructure Manager**, whic
 `gcp.sh` runs it for you.
 
 **Who can reach it:** only your own IP address, over HTTPS. Terminal access goes through your Google sign-in.
-**What it costs:** about **$68 a month** if it runs all the time (server ≈ $49, 150 GB disk ≈ $15, address ≈ $4). A new
+**What it costs:** the small size is about **$68 a month** if it runs all the time (server ≈ $49, 150 GB disk ≈ $15, address ≈ $4). A new
 account's $300 free credit covers it for the 90 days the credit lasts. See [Pause or delete it](#pause-or-delete-it).
 **How long it takes:** about 20 minutes, plus the first sync.
+
+## Choosing a size
+
+| Size | For | Server and disk | A month |
+|---|---|---|---|
+| **small** | A test, navi.db up to about 50 GB | e2-standard-2, 150 GB | ≈ $68 |
+| **standard** | navi.db up to about 300 GB | e2-standard-8, 500 GB | ≈ $250 |
+| **large** | navi.db up to about 600 GB | z3-highmem-8-highlssd, 1,000 GB plus a fast local disk | ≈ $945 |
+
+Put it in front of the command in step 2, for example `SIZE=standard bash gcp.sh`. The prices are estimates. Size by the navi.db file, not by the number of assets, and allow more disk if
+compliance results will be added. Standard and large may be above a new project's limits: check **IAM & Admin → Quotas** for SSD storage and CPUs. A free trial can't raise them. Not every zone has z3 machines; try another with `ZONE=`. Set `BUDGET=` too, or the cost alert arrives at once.
+
+**How large works.** navi writes navi.db to the normal disk, which survives a stop: the *landing copy*. After each sync the
+server copies it to the fast local disk, checks it, and the console reads that. A stop erases the fast disk, and so does a
+hardware fault. The console then reads the landing copy, slower but complete, shows **FALLBACK** at the top, and makes a new
+fast copy by itself. For 600 GB that takes roughly 40 minutes. A copy that lost more than half its assets, findings or tags is
+held back, and people keep the previous one: check the last sync, then `bash gcp.sh run copy --force` if it is right.
+
+**The nightly sync** fetches the findings seen or changed since the last run, all assets and tags, and everything once a week. It starts at 2:00 Phoenix time; an admin changes the
+time, the days and what it fetches in **Automation Station → Run the Ensemble**. Time the first sync on a big
+environment before you promise a nightly refresh.
 
 ## 1. Before you start
 
@@ -67,8 +88,11 @@ In Cloud Shell. If it's a new session, type `cd ensemble/deploy/gcp` first.
 |---|---|
 | `bash gcp.sh allow` | Your IP address changed, or a colleague needs access. `bash gcp.sh block ADDRESS` undoes it |
 | `bash gcp.sh url` | The address of the console |
-| `bash gcp.sh run status` | Is it running, and how full is the disk |
-| `bash gcp.sh run sync` | Copy new data from Tenable now (it also runs every night at 2:00 Phoenix time) |
+| `bash gcp.sh run status` | Is it running, when the next nightly sync starts, how full the disk is |
+| `bash gcp.sh run sync` | Copy new data from Tenable now (the nightly one is set in Automation Station) |
+| `bash gcp.sh run sync-full` | Copy everything again, not only what changed |
+| `bash gcp.sh run compliance weekly` | Fetch compliance results too, with each weekly full sync. Also `nightly`, or `off` (the default) |
+| `bash gcp.sh run copy` | Large servers: copy navi.db to the fast disk now |
 | `bash gcp.sh run users reset admin` | Forgot the password |
 | `bash gcp.sh run writes on` | Let the console tag assets and change ACR in Tenable. Off at first |
 | `bash gcp.sh run update` | Get the newest version from GitHub |
@@ -77,6 +101,16 @@ In Cloud Shell. If it's a new session, type `cd ensemble/deploy/gcp` first.
 
 **Times** in the console are Phoenix time. For another zone, open the terminal, change `TZ=` in `/etc/ensemble.env` and
 run `sudo ensemble restart`.
+
+## Servers made before 3.47.584
+
+`update` brings the new code, but not the newer server commands (`sync-full`, `compliance`, `copy`) or the new nightly sync. For those,
+run this once in the server's terminal instead. It keeps your data, keys, accounts and settings, and moves the 2:00 sync into
+Automation Station:
+
+```
+curl -fsSL https://raw.githubusercontent.com/packetchaos/ensemble/main/deploy/server/install.sh | sudo bash
+```
 
 ## Pause or delete it
 

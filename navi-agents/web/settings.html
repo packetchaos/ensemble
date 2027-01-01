@@ -363,7 +363,8 @@ function renderStat(){
     chip('AI', ai, ai?(esc(s.llm.provider||'?')+' · '+esc(s.llm.model||'')):esc((s.llm&&s.llm.why)||'no model'))
     + (s.llm&&s.llm.base_url?'<span class="chip" title="Reasoning endpoint in use">🔌 '+esc(s.llm.base_url)+'</span>':'')
     + chip('Max tokens', null, String(s.llm?s.llm.max_tokens:'—'));
-  const dn=document.getElementById('dbNow'); if(dn) dn.textContent='In use: '+(s.db_path||'—')+(s.navi_cwd?' · navi runs in '+s.navi_cwd:'');
+  const dn=document.getElementById('dbNow'); if(dn) dn.textContent='In use: '+(s.db_path||'—')+(s.navi_cwd?' · navi runs in '+s.navi_cwd:'')+
+    ((s.fast_copy&&s.fast_copy.enabled)?' · '+s.fast_copy_text+(s.fast_copy.running?' Copying now'+(s.fast_copy.pct!=null?' ('+s.fast_copy.pct+'%)':'')+'.':''):'');
   document.getElementById('statChips').innerHTML=
     chip('Tag writes', w, w?'enabled':'gated')
     + chip('Email', em, em?'enabled':'gated')

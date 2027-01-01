@@ -152,7 +152,8 @@ def release_run(p):
     if bad:
         return bad
     cfg = p.get("config")
-    r = release_pipeline.start("manual", cfg=cfg if isinstance(cfg, dict) else None)
+    r = release_pipeline.start("manual", cfg=cfg if isinstance(cfg, dict) else None,
+                               full=gates.flag(p, "full"))
     return (r, 200) if r.get("ok") else (r, 400)
 
 

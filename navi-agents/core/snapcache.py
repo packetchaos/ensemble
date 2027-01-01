@@ -31,14 +31,14 @@ CACHE_DIR = os.environ.get("NAVI_CACHE_DIR") or os.path.join(
 
 def db_file(db_path=None):
     try:
-        return os.path.abspath(db_path or db.db_path())
+        return os.path.abspath(db.key_path(db_path))
     except Exception:
         return ""
 
 
 def db_signature(db_path=None) -> str:
     """Changes whenever navi.db (or its write-ahead log) is written."""
-    p = db_file(db_path)
+    p = os.path.abspath(db_path or db.db_path())
     parts = []
     for fp in (p, p + "-wal"):
         try:

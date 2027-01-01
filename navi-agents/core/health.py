@@ -10,7 +10,7 @@ import os
 import threading
 import time
 
-from . import db, navi_cli
+from . import db, fastcopy, navi_cli
 
 # health runs on EVERY page load (the header awaits it). Cache it so we don't
 # re-touch navi.db on every navigation; on a huge db even a cheap probe adds up.
@@ -75,6 +75,7 @@ def health() -> dict:
     now = time.time()
     if _H_CACHE["v"] is not None and (now - _H_CACHE["t"]) < _H_TTL:
         v = _H_CACHE["v"]
+        v.update(fast_copy=fastcopy.status(), db_path=db.db_path())    # a fallback shows at once
         if v.get("db_ok"):
             v["asset_total"] = _asset_total()   # keep the count live even from cache
         return v
@@ -120,6 +121,7 @@ def health() -> dict:
     # asset count is budgeted and may come back None on a very large table — that's
     # fine, the header just shows "—". Freshness is available on demand elsewhere.
     info["db_fresh"] = None
+    info["fast_copy"] = fastcopy.status()    # a few small file reads
     try:
         db.query("SELECT 1 FROM assets LIMIT 1;", budget=3)   # cheap reachability (reads 1 row)
         info["db_ok"] = True

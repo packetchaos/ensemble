@@ -83,7 +83,7 @@ def _path(path=None):
     if path:
         return path
     from core import db                     # lazy: core.db is heavy and is not needed for tests with a path
-    return db.db_path()
+    return db.landing_path()               # Optimize writes: never the fast copy
 
 
 def _ro(path):

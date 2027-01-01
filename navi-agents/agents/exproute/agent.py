@@ -1545,13 +1545,13 @@ def _atomic_write(path, data: bytes):
 
 def _db_file(db_path=None):
     try:
-        return os.path.abspath(db_path or db.db_path())
+        return os.path.abspath(db.key_path(db_path))
     except Exception:
         return ""
 
 
 def db_signature(db_path=None) -> str:
-    p = _db_file(db_path)
+    p = os.path.abspath(db_path or db.db_path())
     parts = []
     for fp in (p, p + "-wal"):
         try:

@@ -94,17 +94,27 @@
 
   <section class="card" id="release">
     <div class="toolbar"><div><h3 style="margin:0">Run the Ensemble — keep the Ensemble ready</h3>
-      <p class="sub" style="margin:2px 0 0">Sync navi.db, optimize it, then run the Ensemble — so every page is already populated when someone logs in. Runs in this order, one step at a time: the <b>navi syncs</b> you pick → <span class="mono">navi config optimize</span> → <b>⚡ Optimize for the Ensemble</b> → <b>Run the Ensemble</b>. It writes navi.db and the page cache only — never to Tenable.</p></div>
+      <p class="sub" style="margin:2px 0 0">The nightly sync and everything after it: sync navi.db, optimize it, then run the Ensemble — so every page is already populated when someone logs in. The console starts it itself, on any computer or server it runs on. In this order, one step at a time: the <b>navi sync</b> → <span class="mono">navi config optimize</span> → <b>⚡ Optimize for the Ensemble</b> → <b>Run the Ensemble</b>. It writes navi.db and the page cache only — never to Tenable.</p></div>
       <span class="chip" id="rpChip" style="margin-left:auto">…</span></div>
     <label class="sub" style="display:flex;gap:6px;align-items:center;margin:8px 0 4px;font-weight:600"><input type="checkbox" id="rpEnabled"> Schedule is on</label>
     <div class="rpgrid">
       <div class="rpbox"><div class="rph">When</div>
-        <label class="sub rpl"><input type="checkbox" id="rpDaily"> Daily — ready by <input id="rpReady" type="time" class="fld" style="width:120px"> on
+        <label class="sub rpl"><input type="checkbox" id="rpDaily"> Daily — <select id="rpTiming" class="fld"><option value="ready">ready by</option><option value="start">start at</option></select> <input id="rpReady" type="time" class="fld" style="width:120px"> on
           <select id="rpDays" class="fld"><option value="every">every day</option><option value="weekdays">weekdays</option></select></label>
         <div class="sub rpnote" id="rpStartNote"></div>
         <label class="sub rpl"><input type="checkbox" id="rpAfter"> After each contract cycle that tags — wait <input id="rpWait" type="number" min="0" max="720" class="fld" style="width:64px"> min first, so Tenable has applied the new tags</label>
       </div>
-      <div class="rpbox"><div class="rph">navi syncs</div><div id="rpUpdates" class="rpchecks"></div></div>
+      <div class="rpbox"><div class="rph">navi sync</div>
+        <label class="sub rpl"><input type="radio" name="rpSync" value="changes"> <b>What changed</b> — the findings seen or changed since the last run (<span class="mono">--days 1</span>, more after a missed night), with all assets, tags, certificates, software, routes and paths</label>
+        <div id="rpChanges" style="margin:2px 0 8px 22px">
+          <label class="sub rpl">Everything again every <input id="rpFullDays" type="number" min="1" max="28" class="fld" style="width:56px"> days — picks up anything the runs in between missed</label>
+          <label class="sub rpl">Compliance results <select id="rpCompliance" class="fld"><option value="off">off</option><option value="weekly">with each full sync</option><option value="nightly">every run</option></select></label>
+          <label class="sub rpl">Download threads <input id="rpThreads" type="number" min="1" max="20" class="fld" style="width:56px"> — fewer if navi says the database is locked</label>
+          <div class="sub rpnote" id="rpFullNote"></div>
+        </div>
+        <label class="sub rpl"><input type="radio" name="rpSync" value="pick"> <b>Pick the syncs</b> — each one downloads its whole period every time</label>
+        <div class="sub" id="rpAlso" style="margin:6px 0 2px;font-weight:600">Also run</div>
+        <div id="rpUpdates" class="rpchecks"></div></div>
       <div class="rpbox"><div class="rph">Then</div>
         <label class="sub rpl"><input type="checkbox" id="rpNaviOpt"> <span class="mono">navi config optimize</span> — navi's own indexes</label>
         <label class="sub rpl"><input type="checkbox" id="rpHxOpt"> ⚡ Optimize for the Ensemble — the Ensemble's indexes + summary tables (<a href="/web/settings.html">Settings</a>)</label>
@@ -116,6 +126,7 @@
     <div class="toolbar" style="margin-top:8px">
       <button class="btn run sm" id="rpSave" disabled>💾 Save schedule</button>
       <button class="btn sm" id="rpRun" disabled>▶ Run now</button>
+      <button class="btn sm" id="rpRunFull" disabled title="The same run, with everything downloaded again">▶ Run now with a full sync</button>
       <button class="btn ghost sm" id="rpCancel" style="display:none">✕ Cancel</button>
       <span class="sub" id="rpMsg"></span>
     </div>
@@ -464,18 +475,31 @@ async function cliPoll(tok){
   setTimeout(()=>cliPoll(tok), CLI.ms);
 }
 function cfgFromForm(){
-  return {enabled:$('rpEnabled').checked, daily:$('rpDaily').checked, ready_by:$('rpReady').value||'07:00', days:$('rpDays').value,
+  const at=$('rpTiming').value, t=$('rpReady').value, c0=(RP&&RP.config)||{};
+  return {enabled:$('rpEnabled').checked, daily:$('rpDaily').checked, timing:at,
+    ready_by:at==='ready'?(t||'07:00'):c0.ready_by, start_at:at==='start'?(t||'02:00'):c0.start_at,
+    sync:syncMode(), full_days:+($('rpFullDays').value||7), compliance:$('rpCompliance').value, threads:+($('rpThreads').value||10), days:$('rpDays').value,
     after_tagging:$('rpAfter').checked, wait_minutes:+($('rpWait').value||0),
     updates:[...document.querySelectorAll('#rpUpdates input:checked')].map(x=>x.value),
     navi_optimize:$('rpNaviOpt').checked, hx_optimize:$('rpHxOpt').checked, release:$('rpRelease').checked,
     approve_downloads:$('rpDl').checked, skip:$('rpSkipMine').checked?relOff():[]};
 }
+function syncMode(){ const r=document.querySelector('input[name=rpSync]:checked'); return r?r.value:'pick'; }
+function paintSync(){ const ch=syncMode()==='changes';
+  $('rpChanges').style.display=ch?'':'none'; $('rpAlso').style.display=ch?'':'none'; $('rpRunFull').style.display=ch?'':'none';
+  document.querySelectorAll('#rpUpdates label[data-synced="1"]').forEach(e=>e.style.display=ch?'none':''); }
+function cfgWords(c){ const KINDS=(RP&&RP.update_kinds)||[], synced=k=>(KINDS.find(x=>x.key===k)||{}).synced;
+  const ups=c.updates.filter(k=>c.sync!=='changes'||!synced(k));
+  return (c.sync==='changes'?'navi sync (what changed; everything every '+c.full_days+' days) → ':'')+(ups.length?'navi sync '+ups.join(', ')+' → ':'')
+    +(c.navi_optimize?'navi config optimize → ':'')+(c.hx_optimize?'⚡ Optimize (writes indexes into navi.db) → ':'')+(c.release?'Run the Ensemble':'done'); }
 function fillForm(o){ const c=o.config;
-  $('rpEnabled').checked=c.enabled; $('rpDaily').checked=c.daily; $('rpReady').value=c.ready_by; $('rpDays').value=c.days;
+  $('rpEnabled').checked=c.enabled; $('rpDaily').checked=c.daily; $('rpTiming').value=c.timing; $('rpReady').value=c.timing==='start'?c.start_at:c.ready_by; $('rpDays').value=c.days;
   $('rpAfter').checked=c.after_tagging; $('rpWait').value=c.wait_minutes;
-  $('rpUpdates').innerHTML=(o.update_kinds||[]).map(k=>'<label class="sub rpl" style="margin:1px 0"><input type="checkbox" value="'+esc(k.key)+'"'+(c.updates.includes(k.key)?' checked':'')+'> '+esc(k.label)+'</label>').join('');
+  $('rpUpdates').innerHTML=(o.update_kinds||[]).map(k=>'<label class="sub rpl"'+(k.synced?' data-synced="1"':'')+' style="margin:1px 0"><input type="checkbox" value="'+esc(k.key)+'"'+(c.updates.includes(k.key)?' checked':'')+'> '+esc(k.label)+'</label>').join('');
   $('rpNaviOpt').checked=c.navi_optimize; $('rpHxOpt').checked=c.hx_optimize; $('rpRelease').checked=c.release; $('rpDl').checked=c.approve_downloads;
   $('rpSkipMine').checked=(c.skip||[]).length>0; paintSkip(c.skip||[]);
+  document.querySelectorAll('input[name=rpSync]').forEach(r=>r.checked=r.value===c.sync);
+  $('rpFullDays').value=c.full_days; $('rpCompliance').value=c.compliance; $('rpThreads').value=c.threads; paintSync();
 }
 function paintSkip(saved){ const off=relOff(); const show=$('rpSkipMine').checked?(saved&&saved.length&&!off.length?saved:off):off;
   $('rpSkipList').textContent=show.length?'('+show.length+': '+show.join(', ')+')':'(none unticked)'; }
@@ -483,11 +507,15 @@ function paintStatus(o){ RP=o; const c=o.config, st=o.state||{}, running=st.stat
   let chip;
   if(running){ const steps=st.steps||[], i=steps.findIndex(x=>x.status==='running'); chip='⟳ running — step '+(i+1)+' of '+steps.length; }
   else if(!c.enabled) chip='○ off';
-  else if(c.daily&&o.next_start) chip='● scheduled — starts '+when(o.next_start)+' · ready by '+c.ready_by;
+  else if(c.daily&&o.next_start) chip='● scheduled — starts '+when(o.next_start)+(c.timing==='ready'?' · ready by '+c.ready_by:'');
   else if(c.after_tagging) chip='● after each tagging cycle';
   else chip='● on — no trigger picked';
   $('rpChip').textContent=chip;
-  $('rpStartNote').innerHTML=c.daily?('Starts about <b>'+(o.next_start?when(o.next_start):'—')+'</b> — '+esc(fmtD(o.estimate_s))+' ahead of '+esc(c.ready_by)+' ('+esc(o.estimate_basis)+'). Server clock'+(o.tz?' ('+esc(o.tz)+')':'')+'.'
+  const clock='Server clock'+(o.tz?' ('+esc(o.tz)+')':'')+'.', d8=t=>t?esc(new Date(t*1000).toLocaleString()):'never';
+  $('rpFullNote').innerHTML='Last full sync: '+d8(o.last_full)+'. The next run fetches <b>'+(o.next_full?'everything':'what changed')+'</b>.';
+  $('rpRunFull').disabled=running;
+  $('rpStartNote').innerHTML=c.daily&&c.timing==='start'?('Starts <b>'+(o.next_start?when(o.next_start):'—')+'</b> and takes about '+esc(fmtD(o.estimate_s))+' ('+esc(o.estimate_basis)+'). '+clock+(c.enabled?'':' <i>Turn the schedule on and save.</i>')):
+    c.daily?('Starts about <b>'+(o.next_start?when(o.next_start):'—')+'</b> — '+esc(fmtD(o.estimate_s))+' ahead of '+esc(c.ready_by)+' ('+esc(o.estimate_basis)+'). '+clock
       +(c.enabled?'':' <i>Turn the schedule on and save.</i>')):'';
   $('rpCancel').style.display=running?'':'none'; $('rpRun').disabled=running;
   const steps=st.steps||[];
@@ -517,9 +545,9 @@ function msg(t,cls){ $('rpMsg').innerHTML=t; $('rpMsg').style.color=cls==='crit'
 $('rpSkipMine').onchange=()=>paintSkip([]);
 $('rpSave').onclick=async function(){ const cfg=cfgFromForm();
   if(cfg.enabled){
-    const parts=[]; if(cfg.daily) parts.push('every '+(cfg.days==='weekdays'?'weekday':'day')+', ready by '+cfg.ready_by); if(cfg.after_tagging) parts.push('after each tagging cycle (wait '+cfg.wait_minutes+' min)');
+    const parts=[]; if(cfg.daily) parts.push('every '+(cfg.days==='weekdays'?'weekday':'day')+', '+(cfg.timing==='start'?'starting at '+cfg.start_at:'ready by '+cfg.ready_by)); if(cfg.after_tagging) parts.push('after each tagging cycle (wait '+cfg.wait_minutes+' min)');
     if(!parts.length){ msg('Pick “Daily” and/or “After each contract cycle”.','crit'); return; }
-    if(!confirm('Turn on the Run the Ensemble schedule — '+parts.join(' and ')+'?\n\nEach run: '+(cfg.updates.length?'navi sync '+cfg.updates.join(', ')+' → ':'')+(cfg.navi_optimize?'navi config optimize → ':'')+(cfg.hx_optimize?'⚡ Optimize (writes indexes into navi.db) → ':'')+(cfg.release?'Run the Ensemble':'')+'.\nNothing is written to Tenable.')) return;
+    if(!confirm('Turn on the Run the Ensemble schedule — '+parts.join(' and ')+'?\n\nEach run: '+cfgWords(cfg)+'.\nNothing is written to Tenable.')) return;
   }
   this.disabled=true; msg('<span class="spin"></span> saving…');
   let o; try{ o=await jpost('/api/contract/release_save',{config:cfg, confirm:true}); }catch(e){ o={ok:false,error:e.message}; }
@@ -527,12 +555,16 @@ $('rpSave').onclick=async function(){ const cfg=cfgFromForm();
   if(!o||!o.ok){ msg('✗ '+esc((o&&o.error)||'save failed'),'crit'); return; }
   msg(o.config.enabled?'✓ Saved — '+(o.config.daily&&o.next_start?'next start '+esc(when(o.next_start)):'on'):'✓ Saved — schedule is off');
   fillForm(o); paintStatus(o); };
-$('rpRun').onclick=async function(){ const cfg=cfgFromForm();
-  if(!confirm('Run the pipeline now? '+(cfg.updates.length?'navi sync '+cfg.updates.join(', ')+' → ':'')+(cfg.navi_optimize?'navi config optimize → ':'')+(cfg.hx_optimize?'⚡ Optimize → ':'')+(cfg.release?'Run the Ensemble':'')+'.\nIt runs in the background (it can take hours on a big navi.db); nothing is written to Tenable.')) return;
-  this.disabled=true; msg('<span class="spin"></span> starting…');
-  let o; try{ o=await jpost('/api/contract/release_run',{config:cfg, confirm:true}); }catch(e){ o={ok:false,error:e.message}; }
-  if(!o||!o.ok){ this.disabled=false; msg('✗ '+esc((o&&o.error)||'could not start'),'crit'); return; }
-  msg(o.already_running?'Already running — showing its progress.':'✓ Started.'); load(); };
+document.querySelectorAll('input[name=rpSync]').forEach(r=>r.onchange=paintSync);
+$('rpTiming').onchange=function(){ const c=(RP&&RP.config)||{}; $('rpReady').value=this.value==='start'?(c.start_at||'02:00'):(c.ready_by||'07:00'); };
+$('rpRun').onclick=function(){ runNow(this,false); };
+$('rpRunFull').onclick=function(){ runNow(this,true); };
+async function runNow(b,full){ const cfg=cfgFromForm();
+  if(!confirm((full?'Run the pipeline now with a full sync? ':'Run the pipeline now? ')+cfgWords(cfg)+'.\nIt runs in the background (it can take hours on a big navi.db); nothing is written to Tenable.')) return;
+  b.disabled=true; msg('<span class="spin"></span> starting…');
+  let o; try{ o=await jpost('/api/contract/release_run',{config:cfg, full, confirm:true}); }catch(e){ o={ok:false,error:e.message}; }
+  if(!o||!o.ok){ b.disabled=false; msg('✗ '+esc((o&&o.error)||'could not start'),'crit'); return; }
+  msg(o.already_running?'Already running — showing its progress.':'✓ Started.'); load(); }
 $('rpCancel').onclick=async function(){ this.disabled=true; try{ await jpost('/api/contract/release_cancel',{}); }catch(e){} this.disabled=false; msg('Cancelling — a navi command already running finishes first.'); load(); };
 load(true);
 if(location.hash==='#release') setTimeout(()=>$('release').scrollIntoView({behavior:'smooth'}),300);

@@ -22,7 +22,7 @@ import sqlite3
 import time
 import urllib.parse
 
-from core import accounts, cli_jobs, config_store, crown, slaclock, db, downloads, gates, threatdata, hx_optimize, llm, navi_cli, security, service, tagname
+from core import accounts, cli_jobs, config_store, crown, slaclock, db, downloads, fastcopy, gates, threatdata, hx_optimize, llm, navi_cli, security, service, tagname
 
 # Environment variables surfaced on the page. secret=True → value is masked and never
 # echoed back; an empty submit for a secret means "leave unchanged" (don't wipe it).
@@ -208,7 +208,7 @@ def status(p):
             "navi_path": (navi_cli._resolve_navi() or ""),
             "navi_cwd": (cli_jobs._run_cwd() or ""),
             "write_gate_reason": navi_cli.write_gate_reason(),
-            "db_path": db.db_path(),
+            "db_path": db.landing_path(), "fast_copy": fastcopy.status(), "fast_copy_text": fastcopy.describe(),
             "access": {"service": service.enabled(), "local": gates.client_is_loopback(), "manager": gates.is_manager()},
             "llm": dict(llm.config(), why=("" if llm.available() else llm.why_unavailable())),
             "usage": llm.usage(),
@@ -439,7 +439,7 @@ def db_checks(p):
         except Exception as _e:
             _swallowed(_e)
         rows.append({**t, "exists": exists, "rows": n, "populated": bool(exists and n > 0)})
-    return {"ok": True, "tables": rows, "db_path": db.db_path()}, 200
+    return {"ok": True, "tables": rows, "db_path": db.landing_path()}, 200
 
 
 def navi_start(p):

@@ -287,6 +287,10 @@ def _resume_schedules():
             t, _r = release_pipeline.next_run()
             print("  Run the Ensemble is scheduled — next start %s (Automation Station)" % (
                 time.strftime("%a %H:%M", time.localtime(t)) if t else "—"))
+        else:
+            from core import service
+            if service.enabled():
+                print("  " + release_pipeline.describe())
     except Exception as e:                              # never block the server from starting
         print("  (release schedule not resumed: %s)" % e)
     try:
@@ -300,6 +304,10 @@ def _resume_schedules():
 
 def _serve(srv):
     _print_write_status()
+    from core import fastcopy
+    if fastcopy.fast_dir():
+        print(fastcopy.describe())
+        fastcopy.resume()                # a stop erased the fast disk: make the copy again, in the background
     _resume_schedules()
     try:
         srv.serve_forever()

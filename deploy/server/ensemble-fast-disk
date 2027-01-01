@@ -1,0 +1,39 @@
+#!/bin/bash
+# The fast disk of a large server: finds the local NVMe disk that comes with the machine, formats it
+# when it is blank, and mounts it. A stop erases that disk, so this runs at every boot, as root.
+# The Ensemble then makes its fast copy of navi.db again by itself (navi-agents/core/fastcopy.py).
+#   --find   only print the disk; exit 1 when the server has none
+# It only ever touches a disk the cloud itself labels as local, and only when that disk is blank or
+# already carries our label.
+set -euo pipefail
+MNT=/mnt/ensemble-fast LABEL=ensemble-fast
+
+find_disk() {
+  local d
+  for d in /dev/disk/by-id/google-local-nvme-ssd-*; do       # Google Cloud
+    case "$d" in *-part*) continue ;; esac
+    [ ! -b "$d" ] || { readlink -f "$d"; return 0; }
+  done
+  d=$(lsblk -dnpo NAME,MODEL | awk '/Amazon EC2 NVMe Instance Storage/ {print $1; exit}')   # AWS
+  [ -n "$d" ] && echo "$d"
+}
+
+disk=$(find_disk) || { [ "${1:-}" != --find ] || exit 1; echo 'This server has no local NVMe disk.'; exit 0; }
+[ "${1:-}" != --find ] || { echo "$disk"; exit 0; }
+
+# while nothing is mounted here, nobody can write here: a copy must never fill the system disk
+if ! mountpoint -q "$MNT"; then
+  install -d -o root -g root -m 0000 "$MNT"
+  label=$(blkid -p -o value -s LABEL "$disk" || true)
+  if [ "$label" != "$LABEL" ]; then
+    if [ "$(lsblk -nro NAME "$disk" | wc -l)" != 1 ] || [ -n "$(blkid -p -o value -s TYPE "$disk" || true)" ]; then
+      echo "$disk holds something else, so it is left alone. The console reads the landing copy." >&2; exit 1
+    fi
+    mkfs.ext4 -q -m 0 -L "$LABEL" -E nodiscard "$disk"
+  fi
+  mount -o noatime,nosuid,nodev,noexec "$disk" "$MNT"
+fi
+chown ensemble:ensemble "$MNT"
+chmod 0700 "$MNT"
+blockdev --setra 8192 "$disk"            # read 4 MB ahead: full scans are long sequential reads
+echo "Fast disk $disk is ready at $MNT."

@@ -138,6 +138,7 @@ def _scope(tag_key, tag_value, col="asset_uuid"):
 # --------------------------------------------------------------------------- #
 def thresholds(path=None):
     """Per-severity SLA day-thresholds from the `sla` table, or None if unset."""
+    path = path or db.landing_path()           # a change made in Settings counts at once
     if not _table_exists("sla", path):
         return None
     try:
